@@ -276,6 +276,19 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         route = urllib.parse.urlparse(self.path).path.rstrip("/")
         try:
+            if route == "/api/upload":
+                # Two-way sync (2.5.0): a song saved on the phone, streamed to this PC.
+                if not self._authorized():
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                arg = lambda k: (q.get(k) or [""])[0]
+                result, err = self.sync.receive_upload(
+                    arg("folder"), arg("title"), arg("name"),
+                    [f for f in arg("also").split("|") if f][:50],
+                    self.rfile, int(self.headers.get("Content-Length") or 0))
+                if err:
+                    return self._error(400, err)
+                return self._send_json(200, result)
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(min(length, 64 * 1024)) if length > 0 else b""
             if not self._authorized():
@@ -652,6 +665,87 @@ class PhoneSyncServer:
             "generated": int(time.time()),
             "playlists": out,
         }
+
+    MAX_UPLOAD = 300 * 1024 * 1024
+
+    def receive_upload(self, folder, title, name, also, stream, length):
+        """Saves a song from the phone into a playlist folder (made if needed) and
+        shows it in the [also] playlists too, stored once. Returns the id and path
+        the song has in this PC's library, so the phone keeps its own copy."""
+        engine = self.engine
+        if engine is None:
+            return None, "Update SpotVault on your PC to send songs from the phone."
+        name = os.path.basename((name or "").replace("\\", "/"))
+        if not name or os.path.splitext(name)[1].lower() not in AUDIO_MIME:
+            return None, "Not a song file"
+        if length <= 0 or length > self.MAX_UPLOAD:
+            return None, "Bad size"
+
+        def ensure(f, t=""):
+            master, playlists = self._snapshot()
+            for p in playlists:
+                if p.get("folder", "").lower() == (f or "").lower():
+                    return p.get("folder")
+            item, err = engine.add_local_playlist(f)
+            if err or not item:
+                return None
+            if t and t != item.get("title"):
+                item["title"] = t[:120]
+                engine._save_config()
+            return item.get("folder")
+
+        target = ensure(folder, title)
+        if not target:
+            return None, "Couldn't make that playlist on the PC"
+        master, _ = self._snapshot()
+        dest = os.path.join(master, target, name)
+        if os.path.isfile(dest) and os.path.getsize(dest) == length:
+            # Already here (an earlier send that the phone didn't hear back from).
+            stream.read(length)
+        else:
+            base, ext = os.path.splitext(dest)
+            n = 2
+            while os.path.exists(dest):
+                dest = f"{base} ({n}){ext}"
+                n += 1
+            part = dest + ".part"
+            got = 0
+            try:
+                with open(part, "wb") as f:
+                    while got < length:
+                        chunk = stream.read(min(1024 * 1024, length - got))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        got += len(chunk)
+                if got != length:
+                    os.remove(part)
+                    return None, "The upload was cut off"
+                os.replace(part, dest)
+            except OSError as e:
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
+                return None, f"Couldn't save the song: {e}"
+        rels = [f"{target}/{os.path.basename(dest)}"]
+        extra = []
+        for f in also:
+            g = ensure(f)
+            if g and g != target:
+                extra.append(g)
+        if extra:
+            import dedupe
+            dedupe.place(dest, [os.path.join(master, g) for g in extra])
+            rels += [f"{g}/{os.path.basename(dest)}" for g in extra if os.path.isfile(os.path.join(master, g, os.path.basename(dest)))]
+        rel = min(rels) if len(rels) > 1 else rels[0]  # same id rule as build_library
+        self._on_event(f"Phone sent {os.path.basename(dest)}")
+        if self.on_library_changed:
+            try:
+                self.on_library_changed()
+            except Exception:
+                pass
+        return {"id": hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16], "path": rel, "folder": target}, None
 
     def delete_from_phone(self, paths, folders):
         """The phone chose "Delete from phone and PC". Songs: delete the file and

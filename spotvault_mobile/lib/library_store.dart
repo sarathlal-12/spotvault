@@ -222,6 +222,7 @@ class LibraryStore extends ChangeNotifier {
   /// Jam "Everyone in sync": play this many ms early to make up for a Bluetooth speaker's delay.
   int jamDelayMs = 0;
   bool smartSleep = true; // fade out slowly before the sleep timer stops
+  bool autoplay = true; // when what you played ends, similar songs keep playing (2.5.0)
   bool ghostQueue = true; // songs saved from search play next once they arrive
   bool useBridge = false; // download through the PC instead of on the phone
   // Nearby phones (share and Jam)
@@ -238,6 +239,12 @@ class LibraryStore extends ChangeNotifier {
   /// Copies merged by "Clean up duplicates": removed song id -> the id kept.
   /// A PC sync follows this, so a merged copy never comes back (2.4.4).
   final Map<String, String> mergedInto = {};
+
+  /// Two-way sync (2.5.0): send songs saved on the phone to the PC.
+  bool sendToPc = true;
+
+  /// Phone songs already sent to the PC: phone id -> "PC id\nPC path".
+  final Map<String, String> sentToPc = {};
 
   /// The song [id] was merged into, if that song is still on the phone.
   String? keptFor(String id) {
@@ -339,6 +346,7 @@ class LibraryStore extends ChangeNotifier {
       savedPhones = [for (final p in (j['savedPhones'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
       jamDelayMs = (j['jamDelayMs'] as num?)?.toInt() ?? 0;
       smartSleep = j['smartSleep'] ?? true;
+      autoplay = j['autoplay'] ?? true;
       ghostQueue = j['ghostQueue'] ?? true;
       useBridge = j['useBridge'] ?? false;
       deviceName = j['deviceName'] ?? '';
@@ -349,6 +357,8 @@ class LibraryStore extends ChangeNotifier {
       eqCustom = [for (final v in (j['eqCustom'] as List? ?? const [])) (v as num).toDouble()];
       excludedTracks.addAll(List<String>.from(j['excludedTracks'] ?? const []));
       mergedInto.addAll(Map<String, String>.from(j['mergedInto'] ?? const {}));
+      sentToPc.addAll(Map<String, String>.from(j['sentToPc'] ?? const {}));
+      sendToPc = j['sendToPc'] ?? true;
       excludedFolders.addAll(List<String>.from(j['excludedFolders'] ?? const []));
       pcDeletePaths.addAll(List<String>.from(j['pcDeletePaths'] ?? const []));
       pcDeleteFolders.addAll(List<String>.from(j['pcDeleteFolders'] ?? const []));
@@ -407,6 +417,7 @@ class LibraryStore extends ChangeNotifier {
           'savedPhones': savedPhones,
           'jamDelayMs': jamDelayMs,
           'smartSleep': smartSleep,
+          'autoplay': autoplay,
           'ghostQueue': ghostQueue,
           'useBridge': useBridge,
           'deviceName': deviceName,
@@ -418,6 +429,8 @@ class LibraryStore extends ChangeNotifier {
           'recentSearches': recentSearches,
           'excludedTracks': excludedTracks.toList(),
           'mergedInto': mergedInto,
+          'sentToPc': sentToPc,
+          'sendToPc': sendToPc,
           'excludedFolders': excludedFolders.toList(),
           'pcDeletePaths': pcDeletePaths.toList(),
           'pcDeleteFolders': pcDeleteFolders.toList(),
@@ -541,6 +554,13 @@ class LibraryStore extends ChangeNotifier {
       if (!t.phoneOnly) {
         excludedTracks.add(id);
         if (alsoPc) pcDeletePaths.add(t.path);
+      }
+      // A phone song that was sent to the PC: keep the PC's copy away too.
+      final sentTo = sentToPc.remove(id);
+      if (sentTo != null) {
+        final pc = sentTo.split('\n');
+        excludedTracks.add(pc.first);
+        if (alsoPc && pc.length > 1) pcDeletePaths.add(pc[1]);
       }
       await deleteTrack(id);
     }

@@ -56,6 +56,8 @@ Future<void> main() async {
     engine.onLibraryChanged = engine.loadLibrary;
     unawaited(engine.start());
   }
+  // In a Jam the Jam picks the next song, so autoplay waits.
+  playerService.autoplayBlocked = () => nearbyService.inJam || netJam.active;
   await playerService.init();
   // Windows: show in the Win+A media box and answer the keyboard media keys.
   // (audio_service, used on phones, has no Windows support.)

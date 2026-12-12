@@ -136,8 +136,8 @@ class LibraryScreen extends StatelessWidget {
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverGrid.builder(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: gridColumns(context),
                       mainAxisSpacing: 18,
                       crossAxisSpacing: 14,
                       childAspectRatio: 0.78,

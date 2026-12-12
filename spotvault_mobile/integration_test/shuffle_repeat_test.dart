@@ -45,9 +45,20 @@ void main() {
 
     final ps = playerService;
     final p = ps.player;
+    // Reopening the app: the last song comes back at the same second, paused.
+    store.resumeQueue = [for (final t in tracks) t.id];
+    store.resumeIndex = 2;
+    store.resumePositionMs = 7000;
     await ps.init();
     await p.setVolume(0.02);
     Future<void> wait(int ms) => tester.runAsync(() => Future.delayed(Duration(milliseconds: ms)));
+    await wait(1500);
+    // ignore: avoid_print
+    print('RESUME song=${ps.current?.id} pos=${p.position} playing=${p.playing} saved=${store.resumeQueue.length}');
+    expect(ps.current?.id, 'sh2', reason: 'the last song did not come back');
+    expect(p.position.inSeconds, inInclusiveRange(6, 8));
+    expect(p.playing, isFalse);
+    expect(store.resumeQueue.length, tracks.length, reason: 'start-up wiped the saved queue');
 
     // ---- shuffle
     await ps.playTracks(tracks, shuffle: false);
@@ -154,6 +165,34 @@ void main() {
     // ignore: avoid_print
     print('BACK shuffle=${ps.shuffleOn} loop=${p.loopMode}');
     expect(ps.shuffleOn, isTrue);
+
+    // ---- keep playing: one song ends, similar songs from the library follow
+    await ps.cycleLoop(); // whatever it is, get to off
+    while (ps.loopMode != LoopMode.off) {
+      await ps.cycleLoop();
+    }
+    store.autoplay = true;
+    await ps.playTracks([tracks[0]], shuffle: false);
+    await wait(1200);
+    await p.seek((p.duration ?? const Duration(seconds: 45)) - const Duration(seconds: 1));
+    await wait(5000);
+    // ignore: avoid_print
+    print('AUTOPLAY after single song: now=${ps.current?.id} queue=${ps.queue.length} playing=${p.playing}');
+    expect(ps.current?.id, isNot('sh0'));
+    expect(ps.queue.length, greaterThan(1));
+    expect(p.playing, isTrue);
+
+    // ---- a song played from Search (a preview) ends with nothing queued: autoplay too
+    await p.pause();
+    await ps.playPreview(Uri.file(File('integration_test/assets/tone1.m4a').absolute.path), key: 'search', title: 'Song 3', artist: 'Test');
+    await wait(1500);
+    await p.seek((p.duration ?? const Duration(seconds: 45)) - const Duration(seconds: 1));
+    await wait(5000);
+    // ignore: avoid_print
+    print('AUTOPLAY after preview: previewing=${ps.previewing} now=${ps.current?.id} playing=${p.playing}');
+    expect(ps.previewing, isFalse);
+    expect(ps.current, isNotNull);
+    expect(p.playing, isTrue);
     await p.stop();
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

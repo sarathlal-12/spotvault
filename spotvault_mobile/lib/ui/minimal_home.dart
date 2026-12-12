@@ -136,7 +136,7 @@ class MinimalHome extends StatelessWidget {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 18, crossAxisSpacing: 14, childAspectRatio: 0.76),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: gridColumns(context), mainAxisSpacing: 18, crossAxisSpacing: 14, childAspectRatio: 0.76),
                   itemCount: lists.length,
                   itemBuilder: (context, i) {
                     final pl = lists[i];

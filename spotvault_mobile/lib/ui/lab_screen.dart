@@ -175,6 +175,17 @@ class LabScreen extends StatelessWidget {
                       },
                     ),
                     _FeatureRow(
+                      glyph: Icons.all_inclusive_rounded,
+                      tint: const Color(0xFF34D399),
+                      name: 'Keep playing',
+                      desc: 'When a song or playlist ends, similar songs from your library keep the music going.',
+                      value: store.autoplay,
+                      onChanged: (v) {
+                        store.autoplay = v;
+                        store.changed();
+                      },
+                    ),
+                    _FeatureRow(
                       glyph: Icons.blur_on_rounded,
                       tint: const Color(0xFF94A3B8),
                       name: 'Ghost Queue',

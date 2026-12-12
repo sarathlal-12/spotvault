@@ -109,9 +109,22 @@ class PlayerService extends ChangeNotifier {
     player.sequenceStateStream.listen((_) => notifyListeners());
     player.playerStateStream.listen((s) {
       notifyListeners();
-      if (previewing && !holdPreview && !onlineList && s.processingState == ProcessingState.completed) {
-        stopPreview();
-        return;
+      if (s.processingState == ProcessingState.completed) {
+        final tag = player.sequenceState.currentSource?.tag;
+        final seed = tag is MediaItem ? (tag.title, tag.artist ?? '', tag.id) : null;
+        final keepGoing = store.autoplay && !autoplayBlocked() && seed != null;
+        if (previewing && !holdPreview && !onlineList) {
+          // A song from Search / What's this song? ended. Your queue comes back
+          // if it was playing; otherwise similar songs from your library play.
+          if (keepGoing && _saved?.wasPlaying != true) {
+            _autoplayAfter(seed);
+          } else {
+            stopPreview();
+          }
+          return;
+        }
+        // The end of a list (yours, or a chart from Trending): keep the music going.
+        if (keepGoing && (onlineList || (!previewing && loopMode == LoopMode.off))) _autoplayAfter(seed);
       }
       if (!s.playing) _persist();
     });
@@ -135,6 +148,51 @@ class PlayerService extends ChangeNotifier {
     await applyEqualizer();
 
     await _restore();
+  }
+
+  // ------------------------------------------------------------ autoplay
+  /// Jam decides what plays next, so autoplay stays out of the way (set in main.dart).
+  bool Function() autoplayBlocked = () => false;
+  bool _autoplaying = false;
+
+  /// What you played ended: similar songs from your library keep the music going.
+  Future<void> _autoplayAfter((String, String, String) seed) async {
+    if (_autoplaying) return;
+    _autoplaying = true;
+    try {
+      final next = similarSongs(seed.$1, seed.$2, seed.$3);
+      if (next.isNotEmpty) await playTracks(next);
+    } catch (e) {
+      debugPrint('autoplay failed: $e');
+    } finally {
+      _autoplaying = false;
+    }
+  }
+
+  /// Songs from your library like [title] by [artist]: the same artist first, then
+  /// songs from the playlists it is in, then the rest. Recently played songs wait.
+  List<Track> similarSongs(String title, String artist, String? id, {int max = 30}) {
+    final words = {
+      for (final w in artist.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)))
+        if (w.length > 1 && w != 'the' && w != 'feat' && w != 'ft' && w != 'and') w,
+    };
+    final skip = {...store.recent.take(15), if (id != null) id};
+    var pool = _playable(store.tracks.values.where((t) => !skip.contains(t.id) && t.title != title).toList());
+    // A small library: recently played songs are better than silence.
+    if (pool.length < 5) pool = _playable(store.tracks.values.where((t) => t.id != id && t.title != title).toList());
+    bool sameArtist(Track t) => words.isNotEmpty && t.artist.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).any(words.contains);
+    final inLists = {
+      for (final p in store.playlists)
+        if (id != null && p.trackIds.contains(id)) ...p.trackIds,
+    };
+    final byArtist = pool.where(sameArtist).toList()..shuffle();
+    final byList = pool.where((t) => inLists.contains(t.id)).toList()..shuffle();
+    final rest = List.of(pool)..shuffle();
+    final seen = <String>{};
+    return [
+      for (final t in [...byArtist.take(8), ...byList, ...rest])
+        if (seen.add(t.id)) t,
+    ].take(max).toList();
   }
 
   // ------------------------------------------------------------ state
@@ -849,8 +907,12 @@ class PlayerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// False until the saved queue is back. The player reports "no song" while
+  /// starting, and saving then wiped the queue to resume (before 2.5.0).
+  bool _restored = false;
+
   void _persist() {
-    if (previewing) return;
+    if (previewing || !_restored) return;
     final seq = player.sequence;
     store.resumeQueue = [for (final s in seq) (s.tag as MediaItem).id];
     store.resumeIndex = player.currentIndex ?? 0;
@@ -861,6 +923,14 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> _restore() async {
+    try {
+      await _restoreQueue();
+    } finally {
+      _restored = true;
+    }
+  }
+
+  Future<void> _restoreQueue() async {
     final list = _playable([
       for (final id in store.resumeQueue)
         if (store.tracks[id] != null) store.tracks[id]!

@@ -119,10 +119,17 @@ Future<void> confirmDeleteSongs(BuildContext context, List<Track> tracks) async 
     ),
   );
   if (choice == null) return;
-  for (final t in tracks) {
-    if (playerService.current?.id == t.id) await playerService.player.stop();
+  // Deleting the song that is playing moves on to the next one (2.5.0).
+  final ids = {for (final t in tracks) t.id};
+  if (ids.contains(playerService.current?.id)) {
+    if (playerService.player.hasNext) {
+      await playerService.next();
+    } else {
+      await playerService.player.stop();
+    }
   }
-  await store.removeSongs(tracks.map((t) => t.id), alsoPc: choice == 'pc');
+  await store.removeSongs(ids, alsoPc: choice == 'pc');
+  await playerService.refreshAfterSync(); // the queue drops the deleted songs
   if (context.mounted) {
     toast(context, choice == 'pc' ? 'Deleted. Your PC deletes its copy at the next sync.' : 'Deleted from this phone');
   }

@@ -42,6 +42,9 @@ class SyncService extends ChangeNotifier {
   int bytesTotal = 0;
   int bytesDone = 0;
   int removed = 0;
+
+  /// Songs this sync sent from the phone to the PC (two-way sync, 2.5.0).
+  int sent = 0;
   final Set<String> active = {};
 
   bool scanning = false;
@@ -157,7 +160,7 @@ class SyncService extends ChangeNotifier {
     _cancel = false;
     state = SyncState.connecting;
     message = 'Connecting to $host…';
-    filesTotal = filesDone = filesFailed = bytesTotal = bytesDone = removed = 0;
+    filesTotal = filesDone = filesFailed = bytesTotal = bytesDone = removed = sent = 0;
     active.clear();
     notifyListeners();
 
@@ -176,6 +179,7 @@ class SyncService extends ChangeNotifier {
       }
 
       await _sendPcDeletes(host, port, pin);
+      await _sendPhoneSongs(host, port, pin);
 
       message = 'Reading library…';
       notifyListeners();
@@ -197,6 +201,7 @@ class SyncService extends ChangeNotifier {
         final parts = <String>[
           filesTotal == 0 ? 'Already up to date' : '$filesDone new songs',
           if (removed > 0) '$removed removed',
+          if (sent > 0) '$sent sent to PC',
           if (filesFailed > 0) '$filesFailed failed',
         ];
         message = parts.join(' · ');
@@ -231,6 +236,54 @@ class SyncService extends ChangeNotifier {
   }
 
   /// Songs and playlists the user chose to "Delete from phone and PC".
+  /// Two-way sync (2.5.0): songs saved on the phone go to the PC too, into the
+  /// same playlists. The phone keeps its own copy: the PC's id for the song is
+  /// merged into the phone's (store.mergedInto), so it isn't copied back.
+  Future<void> _sendPhoneSongs(String host, int port, String pin) async {
+    if (!store.sendToPc) return;
+    final todo = [
+      for (final t in store.tracks.values)
+        if (t.phoneOnly && !store.sentToPc.containsKey(t.id) && store.localFile(t).existsSync()) t,
+    ];
+    for (final t in todo) {
+      if (_cancel) return;
+      final lists = store.playlists.where((p) => p.trackIds.contains(t.id)).toList();
+      if (lists.isEmpty) continue;
+      message = 'Sending to your PC: ${t.title}';
+      notifyListeners();
+      try {
+        final f = store.localFile(t);
+        final req = http.StreamedRequest(
+            'POST',
+            _uri(host, port, '/api/upload', {
+              'folder': lists.first.folder,
+              'title': lists.first.name,
+              'name': t.path.split('/').last,
+              'also': [for (final p in lists.skip(1)) p.folder].join('|'),
+            }));
+        req.headers.addAll(_headers(pin));
+        req.contentLength = await f.length();
+        final response = _client!.send(req);
+        await req.sink.addStream(f.openRead());
+        await req.sink.close();
+        final res = await response.timeout(const Duration(minutes: 5));
+        final body = await res.stream.bytesToString();
+        if (res.statusCode == 404) return; // an older SpotVault on the PC
+        if (res.statusCode != 200) {
+          debugPrint('send ${t.path} to PC failed: ${res.statusCode} $body');
+          continue;
+        }
+        final j = jsonDecode(body) as Map<String, dynamic>;
+        store.sentToPc[t.id] = '${j['id']}\n${j['path']}';
+        store.mergedInto['${j['id']}'] = t.id;
+        sent++;
+      } catch (e) {
+        debugPrint('send ${t.path} to PC failed: $e');
+      }
+    }
+    if (sent > 0) await store.save();
+  }
+
   Future<void> _sendPcDeletes(String host, int port, String pin) async {
     if (store.pcDeletePaths.isEmpty && store.pcDeleteFolders.isEmpty) return;
     message = 'Deleting on your PC…';

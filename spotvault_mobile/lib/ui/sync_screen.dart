@@ -254,6 +254,19 @@ class _SyncScreenState extends State<SyncScreen> {
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              value: store.sendToPc,
+              onChanged: s.busy
+                  ? null
+                  : (v) {
+                      store.sendToPc = v;
+                      store.changed();
+                      setState(() {});
+                    },
+              title: const Text('Send phone songs to PC'),
+              subtitle: Text('Songs you saved on the phone are copied to your PC when you sync', style: TextStyle(color: kMuted, fontSize: 12)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               value: store.mirrorDeletes,
               onChanged: s.busy ? null : store.setMirrorDeletes,
               title: const Text('Remove songs deleted on PC'),

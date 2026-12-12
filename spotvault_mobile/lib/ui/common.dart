@@ -168,6 +168,7 @@ class MiniPlayer extends StatelessWidget {
             return total > 0 ? (pos.inMilliseconds / total).clamp(0.0, 1.0) : 0.0;
           }),
           onOpen: () => openNowPlaying(context),
+          onSeek: playerService.seekToFraction,
           onNext: playerService.next,
           onPrevious: playerService.previous,
           onLike: () => store.toggleLike(t.id),
@@ -187,8 +188,12 @@ class MiniPlayerBar extends StatelessWidget {
   final Stream<double> progress;
   final VoidCallback onOpen, onNext, onPrevious, onLike, onPlayPause;
   final VoidCallback? onSave;
+
+  /// Drag along the progress line to jump in the song (0..1). Null: not draggable.
+  final void Function(double)? onSeek;
   const MiniPlayerBar({
     this.onSave,
+    this.onSeek,
     super.key,
     required this.track,
     required this.playing,
@@ -271,6 +276,7 @@ class MiniPlayerBar extends StatelessWidget {
                   ),
                 ),
                 // Progress line with the moving wave above the played part.
+                // Drag along it to seek (2.5.0); the rest of the bar still swipes songs.
                 Positioned(
                   left: 0,
                   right: 0,
@@ -280,7 +286,12 @@ class MiniPlayerBar extends StatelessWidget {
                     track: t,
                     builder: (context, color) => StreamBuilder<double>(
                       stream: progress,
-                      builder: (context, snap) => WaveProgress(value: snap.data ?? 0, playing: playing, color: color, waveHeight: 16),
+                      builder: (context, snap) => _SeekLine(
+                        value: snap.data ?? 0,
+                        onSeek: onSeek,
+                        builder: (v) => WaveProgress(value: v, playing: playing, color: color, waveHeight: 16),
+                        knobColor: color,
+                      ),
                     ),
                   ),
                 ),
@@ -290,6 +301,64 @@ class MiniPlayerBar extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// The mini player's progress line: shows [value]; while dragged it follows the
+/// finger, shows a dot, and seeks when let go.
+class _SeekLine extends StatefulWidget {
+  final double value;
+  final void Function(double)? onSeek;
+  final Widget Function(double value) builder;
+  final Color knobColor;
+  const _SeekLine({required this.value, required this.onSeek, required this.builder, required this.knobColor});
+
+  @override
+  State<_SeekLine> createState() => _SeekLineState();
+}
+
+class _SeekLineState extends State<_SeekLine> {
+  double? drag;
+
+  void _at(Offset local, double width) => setState(() => drag = (local.dx / width).clamp(0.0, 1.0));
+
+  @override
+  Widget build(BuildContext context) {
+    final v = drag ?? widget.value;
+    if (widget.onSeek == null) return widget.builder(v);
+    return LayoutBuilder(builder: (context, c) {
+      final w = c.maxWidth;
+      void done() {
+        final d = drag;
+        if (d != null) widget.onSeek!(d);
+        setState(() => drag = null);
+      }
+
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (d) => _at(d.localPosition, w),
+        onHorizontalDragUpdate: (d) => _at(d.localPosition, w),
+        onHorizontalDragEnd: (_) => done(),
+        onHorizontalDragCancel: () => setState(() => drag = null),
+        onTapUp: (d) {
+          _at(d.localPosition, w);
+          done();
+        },
+        child: Stack(clipBehavior: Clip.none, children: [
+          Positioned.fill(child: widget.builder(v)),
+          if (drag != null)
+            Positioned(
+              left: (v * w - 7).clamp(0.0, w - 14),
+              bottom: 2,
+              child: Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(color: widget.knobColor, shape: BoxShape.circle, boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black38)]),
+              ),
+            ),
+        ]),
+      );
+    });
   }
 }
 
@@ -309,4 +378,11 @@ void openNowPlaying(BuildContext context) {
       );
     },
   ));
+}
+
+/// Playlist grid columns: 2 on a phone held upright, more when it is turned
+/// sideways or on a bigger screen (2.5.0).
+int gridColumns(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  return w < 500 ? 2 : (w / 200).floor().clamp(3, 6);
 }

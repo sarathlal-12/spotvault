@@ -51,7 +51,8 @@ class NowPlayingScreen extends StatelessWidget {
                 onVerticalDragEnd: (d) {
                   if ((d.primaryVelocity ?? 0) < -400) openLyrics(context);
                 },
-                child: Padding(
+                child: _ScrollInLandscape(
+                  child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 22),
                   child: Column(
                     children: [
@@ -75,7 +76,7 @@ class NowPlayingScreen extends StatelessWidget {
                           ),
                           GlassIconButton(icon: Icons.groups_rounded, tooltip: 'Jam', onPressed: () => openJam(context)),
                           const SizedBox(width: 8),
-                          GlassIconButton(icon: Icons.more_horiz_rounded, tooltip: 'Song options', onPressed: () => showTrackMenu(context, t)),
+                          GlassIconButton(icon: Icons.more_horiz_rounded, tooltip: 'Song options', onPressed: () => showTrackMenu(context, t, playlist: playlistOf(t))),
                         ],
                       ),
                       const Spacer(),
@@ -190,6 +191,7 @@ class NowPlayingScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                ),
               ),
             ),
           ),
@@ -233,7 +235,7 @@ class _MinimalPlayer extends StatelessWidget {
             if ((d.primaryVelocity ?? 0) < -400) openLyrics(context);
             if ((d.primaryVelocity ?? 0) > 500) Navigator.pop(context);
           },
-          child: Column(children: [
+          child: _PlayerLayout(children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
               child: Row(children: [
@@ -258,6 +260,15 @@ class _MinimalPlayer extends StatelessWidget {
                     label: store.isLiked(t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs',
                     onTap: () => store.toggleLike(t.id),
                   ),
+                // Song options (2.5.0): play next, add to / remove from a playlist, delete.
+                if (store.tracks.containsKey(t.id)) ...[
+                  const SizedBox(width: 8),
+                  _OutlineIcon(
+                    icon: Icons.more_vert_rounded,
+                    label: 'Song options',
+                    onTap: () => showTrackMenu(context, t, playlist: playlistOf(t)),
+                  ),
+                ],
               ]),
             ),
             const SizedBox(height: 14),
@@ -324,9 +335,9 @@ class _MinimalPlayer extends StatelessWidget {
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: switch (player.loopMode) { LoopMode.off => 'Repeat off', LoopMode.all => 'Repeat all', LoopMode.one => 'Repeat one' },
-                  icon: Icon(player.loopMode == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
-                      color: player.loopMode == LoopMode.off ? p.text : const Color(0xFFE0403B)),
+                  tooltip: switch (playerService.loopMode) { LoopMode.off => 'Repeat off', LoopMode.all => 'Repeat all', LoopMode.one => 'Repeat one' },
+                  icon: Icon(playerService.loopMode == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
+                      color: playerService.loopMode == LoopMode.off ? p.text : const Color(0xFFE0403B)),
                   onPressed: playerService.cycleLoop,
                 ),
                 IconButton(visualDensity: VisualDensity.compact, tooltip: 'Previous', iconSize: 30, icon: Icon(Icons.skip_previous_rounded, color: p.text), onPressed: playerService.previous),
@@ -1200,6 +1211,68 @@ class _QueueList extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// The playlist the playing song is from (for "Remove from this playlist").
+PlaylistInfo? playlistOf(Track t) {
+  for (final p in store.playlists) {
+    if (p.folder == t.folder && p.trackIds.contains(t.id)) return p;
+  }
+  for (final p in store.playlists) {
+    if (p.trackIds.contains(t.id)) return p;
+  }
+  return null;
+}
+
+bool _landscape(BuildContext context) {
+  final s = MediaQuery.sizeOf(context);
+  return s.width > s.height && s.height < 600;
+}
+
+/// Minimal player layout (2.5.0). Portrait: one column. Phone in landscape:
+/// the header on top, the cover on the left, title, controls and lyrics on the
+/// right. [children] are the portrait column: header, gap, time, cover (Expanded),
+/// then the rest.
+class _PlayerLayout extends StatelessWidget {
+  final List<Widget> children;
+  const _PlayerLayout({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_landscape(context)) return Column(children: children);
+    return Column(children: [
+      children[0],
+      Expanded(
+        child: Row(children: [
+          Expanded(flex: 5, child: Column(children: [children[1], children[2], children[3], const SizedBox(height: 8)])),
+          Expanded(
+            flex: 6,
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 8, bottom: 12, right: 8),
+                child: Column(mainAxisSize: MainAxisSize.min, children: children.sublist(4)),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// Crimson player in landscape: its column is taller than the screen, so it
+/// scrolls instead of overflowing (2.5.0). Portrait is unchanged.
+class _ScrollInLandscape extends StatelessWidget {
+  final Widget child;
+  const _ScrollInLandscape({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_landscape(context)) return child;
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(child: SizedBox(height: math.max(c.maxHeight, 760), child: child)),
     );
   }
 }

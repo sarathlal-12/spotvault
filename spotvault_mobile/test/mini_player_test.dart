@@ -85,4 +85,43 @@ void main() {
     expect(find.byTooltip(isMinimal ? 'Shuffle play' : 'Shuffle'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('dragging the mini player progress line seeks, swiping the bar still skips', (tester) async {
+    _phone(tester);
+    double? seekTo;
+    var skipped = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(kDarkPalette),
+      home: Scaffold(
+        body: const SizedBox.shrink(),
+        bottomNavigationBar: SafeArea(
+          child: MiniPlayerBar(
+            track: _track(1),
+            playing: true,
+            liked: false,
+            progress: Stream.value(0.2),
+            onOpen: () {},
+            onNext: () => skipped++,
+            onPrevious: () {},
+            onLike: () {},
+            onPlayPause: () {},
+            onSeek: (v) => seekTo = v,
+          ),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    final bar = tester.getRect(find.byType(MiniPlayerBar));
+    // The progress line is the bottom strip of the card (8 px margin below it).
+    final y = bar.bottom - 8 - 6;
+    await tester.dragFrom(Offset(bar.left + 40, y), Offset(bar.width * 0.5, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(seekTo, isNotNull);
+    expect(seekTo!, greaterThan(0.4));
+    expect(skipped, 0);
+    // Swiping the song title area still goes to the next song.
+    await tester.flingFrom(Offset(bar.center.dx, bar.top + 25), const Offset(-250, 0), 1500);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(skipped, 1);
+  });
 }
