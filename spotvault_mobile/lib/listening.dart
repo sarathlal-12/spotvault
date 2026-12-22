@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 
 import 'library_store.dart';
 
@@ -56,10 +56,7 @@ class HeardSong {
 
   /// The library song it was last played as.
   String id;
-
-  /// Null: not looked up yet. Empty: looked up, not found.
-  String? genre;
-  HeardSong(this.key, {required this.title, required this.artist, this.id = '', this.genre});
+  HeardSong(this.key, {required this.title, required this.artist, this.id = ''});
 
   String get mainArtist => ListenHistory.mainArtist(artist);
 }
@@ -73,7 +70,10 @@ class RankedSong {
 class ListenBar {
   final String label;
   final int ms;
-  ListenBar(this.label, this.ms);
+
+  /// The "All time" bar next to the months of a year.
+  final bool total;
+  ListenBar(this.label, this.ms, {this.total = false});
 }
 
 /// Everything the summary page and the shared image show for one range.
@@ -86,12 +86,9 @@ class ListenSummary {
   /// (artist, time, a song of theirs for the picture)
   final List<(String, int, HeardSong?)> artists;
 
-  /// (genre, share of the listening with a known genre, 0..1)
-  final List<(String, double)> genres;
-
   /// Songs were only recorded from this day on, and the range starts earlier.
   final DateTime? songsSince;
-  ListenSummary({required this.range, required this.totalMs, required this.bars, required this.songs, required this.artists, required this.genres, this.songsSince});
+  ListenSummary({required this.range, required this.totalMs, required this.bars, required this.songs, required this.artists, this.songsSince});
 
   bool get isEmpty => totalMs == 0 && songs.isEmpty;
 }
@@ -101,10 +98,7 @@ class ListenSummary {
 class ListenHistory extends ChangeNotifier {
   final LibraryStore store;
   final DateTime Function() now;
-  final http.Client Function() client;
-  ListenHistory(this.store, {DateTime Function()? now, http.Client Function()? client})
-      : now = now ?? DateTime.now,
-        client = client ?? http.Client.new;
+  ListenHistory(this.store, {DateTime Function()? now}) : now = now ?? DateTime.now;
 
   final Map<String, HeardSong> songs = {};
 
@@ -134,10 +128,7 @@ class ListenHistory extends ChangeNotifier {
     }
     _hours[d.hour] += ms;
     _dirty = true;
-    if (counted) {
-      notifyListeners();
-      unawaited(findGenres([song]));
-    }
+    if (counted) notifyListeners();
   }
 
   // ---------------------------------------------------------------- file
@@ -152,7 +143,7 @@ class ListenHistory extends ChangeNotifier {
       final j = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
       (j['songs'] as Map? ?? const {}).forEach((k, v) {
         final m = v as Map;
-        songs['$k'] = HeardSong('$k', title: '${m['t'] ?? ''}', artist: '${m['a'] ?? ''}', id: '${m['i'] ?? ''}', genre: m['g'] as String?);
+        songs['$k'] = HeardSong('$k', title: '${m['t'] ?? ''}', artist: '${m['a'] ?? ''}', id: '${m['i'] ?? ''}');
       });
       (j['days'] as Map? ?? const {}).forEach((d, rows) {
         days['$d'] = {
@@ -183,7 +174,7 @@ class ListenHistory extends ChangeNotifier {
       await tmp.writeAsString(
           jsonEncode({
             'songs': {
-              for (final s in songs.values) s.key: {'t': s.title, 'a': s.artist, if (s.id.isNotEmpty) 'i': s.id, if (s.genre != null) 'g': s.genre},
+              for (final s in songs.values) s.key: {'t': s.title, 'a': s.artist, if (s.id.isNotEmpty) 'i': s.id},
             },
             'days': days,
             'hoursDay': _hoursDay,
@@ -209,7 +200,17 @@ class ListenHistory extends ChangeNotifier {
     };
   }
 
+  /// The first day anything was heard on, or null.
+  DateTime? get _firstDay {
+    final all = [...store.listenDays.keys, ...days.keys];
+    return all.isEmpty ? null : DateTime.tryParse(all.reduce((a, b) => a.compareTo(b) < 0 ? a : b));
+  }
+
   ListenSummary summary(ListenRange range) {
+    // Plays from before the history (3.0) have no day. In the year it all began
+    // that doesn't matter: they belong to this year, so Year is the same as All time.
+    final first = _firstDay;
+    final whole = range == ListenRange.all || (range == ListenRange.year && (first == null || first.year == now().year));
     final from = _start(range);
     final fromKey = from == null ? '' : LibraryStore.dayKey(from);
     final rows = <String, List<int>>{};
@@ -221,7 +222,7 @@ class ListenHistory extends ChangeNotifier {
         r[1] += v[1];
       });
     });
-    if (range == ListenRange.all) {
+    if (whole) {
       // Plays counted before the history existed.
       final before = <String, int>{};
       store.playCounts.forEach((id, n) {
@@ -248,7 +249,7 @@ class ListenHistory extends ChangeNotifier {
       final old = byArtist[name.toLowerCase()];
       byArtist[name.toLowerCase()] = (old?.$1 ?? name, (old?.$2 ?? 0) + r.ms, old?.$3 ?? r.song);
     }
-    if (range == ListenRange.all) {
+    if (whole) {
       store.listenArtists.forEach((raw, ms) {
         final name = mainArtist(raw), old = byArtist[name.toLowerCase()];
         if (name.isNotEmpty && ms > (old?.$2 ?? 0)) byArtist[name.toLowerCase()] = (old?.$1 ?? name, ms, old?.$3);
@@ -256,38 +257,27 @@ class ListenHistory extends ChangeNotifier {
     }
     final artists = byArtist.values.where((a) => a.$2 > 0).toList()..sort((a, b) => b.$2.compareTo(a.$2));
 
-    // Plays from before the history have no time, so all of "All time" is weighed by plays.
-    final genres = <String, int>{};
-    var known = 0;
-    for (final r in ranked) {
-      final g = r.song.genre ?? '';
-      final weight = range == ListenRange.all ? r.plays : r.ms;
-      if (g.isEmpty || weight == 0) continue;
-      genres[g] = (genres[g] ?? 0) + weight;
-      known += weight;
-    }
-    final topGenres = genres.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final total = _total(fromKey, whole);
 
-    var total = 0;
-    store.listenDays.forEach((day, ms) {
-      if (day.compareTo(fromKey) >= 0) total += ms;
-    });
-    if (range == ListenRange.all) {
-      final artistsTotal = store.listenArtists.values.fold<int>(0, (a, b) => a + b);
-      if (artistsTotal > total) total = artistsTotal; // days older than a year are dropped
-    }
-
-    final first = days.isEmpty ? null : days.keys.reduce((a, b) => a.compareTo(b) < 0 ? a : b);
-    final older = first != null && store.listenDays.keys.any((d) => d.compareTo(fromKey) >= 0 && d.compareTo(first) < 0);
+    final recorded = days.isEmpty ? null : days.keys.reduce((a, b) => a.compareTo(b) < 0 ? a : b);
+    final older = recorded != null && store.listenDays.keys.any((d) => d.compareTo(fromKey) >= 0 && d.compareTo(recorded) < 0);
     return ListenSummary(
       range: range,
       totalMs: total,
       bars: _bars(range),
       songs: ranked.where((r) => r.plays > 0).toList(),
       artists: artists,
-      genres: [for (final e in topGenres) (e.key, e.value / known)],
-      songsSince: older && range != ListenRange.all ? DateTime.parse(first) : null,
+      songsSince: older && !whole ? DateTime.parse(recorded) : null,
     );
+  }
+
+  int _total(String fromKey, bool whole) {
+    var total = 0;
+    store.listenDays.forEach((day, ms) {
+      if (day.compareTo(fromKey) >= 0) total += ms;
+    });
+    // Days older than a year are dropped; the time per artist isn't.
+    return whole ? math.max(total, store.listenArtists.values.fold<int>(0, (a, b) => a + b)) : total;
   }
 
   List<ListenBar> _bars(ListenRange range) {
@@ -323,93 +313,31 @@ class ListenHistory extends ChangeNotifier {
                 sum((x) => x.year == d.year && x.month == d.month && x.day >= a && x.day < a + 7)),
         ];
       case ListenRange.year:
-        return [for (var m = 1; m <= 12; m++) ListenBar('JFMAMJJASOND'[m - 1], sum((x) => x.year == d.year && x.month == m))];
+        final began = _firstDay;
+        return [
+          // No empty months from before the first song.
+          for (var m = began?.year == d.year ? began!.month : 1; m <= d.month; m++) ListenBar(_months[m - 1], sum((x) => x.year == d.year && x.month == m)),
+          ListenBar('All time', _total('', true), total: true),
+        ];
       case ListenRange.all:
-        var first = d.year;
-        for (final k in store.listenDays.keys) {
-          final y = DateTime.tryParse(k)?.year;
-          if (y != null && y < first) first = y;
+        final began = _firstDay ?? d, first = began.year;
+        final months = (d.year - first) * 12 + d.month - began.month + 1;
+        // Years say nothing until there are more than twelve months.
+        if (months <= 12) {
+          return [
+            for (var i = 0; i < months; i++)
+              () {
+                final m = DateTime(first, began.month + i);
+                return ListenBar(_months[m.month - 1], sum((x) => x.year == m.year && x.month == m.month));
+              }(),
+          ];
         }
         return [for (var y = first; y <= d.year; y++) ListenBar('$y', sum((x) => x.year == y))];
     }
   }
-
-  // ---------------------------------------------------------------- genres
-  final List<HeardSong> _wanted = [];
-  bool _looking = false;
-
-  /// True while genres are being looked up.
-  bool get findingGenres => _looking;
-
-  /// Between two lookups: Apple's free search allows about 20 a minute.
-  @visibleForTesting
-  Duration genrePause = const Duration(milliseconds: 3200);
-
-  /// Looks up missing genres one by one and remembers them.
-  Future<void> findGenres(Iterable<HeardSong> list) async {
-    for (final s in list) {
-      if (s.genre == null && !_wanted.contains(s)) _wanted.add(s);
-    }
-    if (_looking || _wanted.isEmpty) return;
-    _looking = true;
-    notifyListeners();
-    final c = client();
-    try {
-      while (_wanted.isNotEmpty) {
-        final s = _wanted.first;
-        s.genre = await _genreOf(c, s);
-        _wanted.remove(s);
-        _dirty = true;
-        notifyListeners();
-        if (_wanted.isNotEmpty) await Future.delayed(genrePause);
-      }
-    } catch (e) {
-      // Offline or asked too often: the songs stay unknown and are tried again later.
-      debugPrint('genre lookup stopped: $e');
-      _wanted.clear();
-    } finally {
-      c.close();
-      _looking = false;
-      notifyListeners();
-      unawaited(save());
-    }
-  }
-
-  static Set<String> _words(String s) => {
-        for (final w in s
-            .toLowerCase()
-            .replaceAll(RegExp(r'[\(\[].*?[\)\]]'), ' ')
-            .split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true)))
-          if (w.isNotEmpty) w,
-      };
-
-  /// The song's genre in Apple's music search; else what its artist mostly makes; else ''.
-  Future<String> _genreOf(http.Client c, HeardSong s) async {
-    final title = _words(s.title), artist = _words(s.mainArtist);
-    if (title.isEmpty) return '';
-    final hits = await _search(c, '${title.join(' ')} ${s.mainArtist}'.trim());
-    bool by(Map r) => artist.isNotEmpty && _words('${r['artistName']}').intersection(artist).isNotEmpty;
-    String genre(Map r) => '${r['primaryGenreName'] ?? ''}'.trim();
-    for (final r in hits) {
-      if (genre(r).isEmpty || !_words('${r['trackName']}').containsAll(title)) continue;
-      if (artist.isEmpty || by(r)) return genre(r);
-    }
-    final counts = <String, int>{};
-    for (final r in hits.where(by)) {
-      if (genre(r).isNotEmpty) counts[genre(r)] = (counts[genre(r)] ?? 0) + 1;
-    }
-    if (counts.isEmpty) return '';
-    return (counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).first.key;
-  }
-
-  Future<List<Map>> _search(http.Client c, String term) async {
-    final res = await c
-        .get(Uri.https('itunes.apple.com', '/search', {'term': term, 'media': 'music', 'entity': 'song', 'limit': '10', 'country': store.trendCountry, 'lang': 'en_us'}))
-        .timeout(const Duration(seconds: 12));
-    if (res.statusCode != 200) throw HttpException('search answered ${res.statusCode}');
-    return [for (final r in (jsonDecode(utf8.decode(res.bodyBytes))['results'] as List)) r as Map];
-  }
 }
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "48 min", "5 h 12 min", "186 h".
 String listenTime(int ms) {

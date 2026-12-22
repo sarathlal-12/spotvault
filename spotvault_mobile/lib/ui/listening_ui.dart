@@ -83,7 +83,7 @@ class ListeningCard extends StatelessWidget {
 
 void openListening(BuildContext context) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListeningScreen()));
 
-/// "Your listening": time, songs, artists and genres for a range you pick.
+/// "Your listening": time, songs and artists for a range you pick.
 /// [wide] is the Windows page: no back button, cards side by side.
 class ListeningScreen extends StatefulWidget {
   final bool wide;
@@ -96,19 +96,7 @@ class ListeningScreen extends StatefulWidget {
 class _ListeningScreenState extends State<ListeningScreen> {
   ListenRange range = ListenRange.week;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _genres());
-  }
-
-  /// Asks for the genres still missing among the most played songs of this range.
-  void _genres() => listenHistory.findGenres(listenHistory.summary(range).songs.take(25).map((r) => r.song).toList());
-
-  void _pick(ListenRange r) {
-    setState(() => range = r);
-    _genres();
-  }
+  void _pick(ListenRange r) => setState(() => range = r);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -140,8 +128,6 @@ class _ListeningScreenState extends State<ListeningScreen> {
                 const SizedBox(height: 14),
                 _ArtistsCard(s),
                 const SizedBox(height: 14),
-                _GenresCard(s),
-                const SizedBox(height: 14),
                 _shareButton(context, s),
               ]),
             ),
@@ -164,7 +150,7 @@ class _ListeningScreenState extends State<ListeningScreen> {
           const SizedBox(height: 18),
           pair(_TimeCard(s), _ArtistsCard(s, big: true)),
           const SizedBox(height: 14),
-          pair(_SongsCard(s), _GenresCard(s)),
+          _SongsCard(s),
         ]);
       });
 
@@ -233,7 +219,8 @@ class _TimeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = pal;
     final (big, unit) = listenTimeParts(s.totalMs);
-    final most = s.bars.fold<int>(1, (m, b) => math.max(m, b.ms));
+    final tallest = s.bars.fold<int>(1, (m, b) => math.max(m, b.ms));
+    final most = s.bars.where((b) => !b.total).fold<int>(1, (m, b) => math.max(m, b.ms));
     return GlassCard(
       radius: 30,
       padding: const EdgeInsets.all(20),
@@ -257,10 +244,15 @@ class _TimeCard extends StatelessWidget {
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 420),
                     curve: Curves.easeOutCubic,
-                    height: 4 + 88 * b.ms / most,
+                    height: 4 + 88 * b.ms / tallest,
                     constraints: const BoxConstraints(maxWidth: 34),
                     margin: const EdgeInsets.symmetric(horizontal: 3),
-                    decoration: BoxDecoration(color: b.ms == most ? p.text : p.text.withValues(alpha: 0.38), borderRadius: BorderRadius.circular(7)),
+                    decoration: BoxDecoration(
+                      // All time: an outline, so it doesn't read as one more month.
+                      color: b.total ? p.text.withValues(alpha: 0.1) : b.ms == most ? p.text : p.text.withValues(alpha: 0.38),
+                      border: b.total ? Border.all(color: p.text.withValues(alpha: 0.6), width: 1.5) : null,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
                   ),
                   const SizedBox(height: 7),
                   FittedBox(fit: BoxFit.scaleDown, child: Text(b.label, maxLines: 1, style: TextStyle(fontSize: 11, color: p.muted))),
@@ -270,7 +262,7 @@ class _TimeCard extends StatelessWidget {
         ]),
         if (s.songsSince != null) ...[
           const SizedBox(height: 12),
-          Text('Songs, artists and genres are counted since ${s.songsSince!.day} ${_months[s.songsSince!.month - 1]}.', style: TextStyle(fontSize: 12, color: p.muted)),
+          Text('Songs and artists are counted since ${s.songsSince!.day} ${_months[s.songsSince!.month - 1]}.', style: TextStyle(fontSize: 12, color: p.muted)),
         ],
       ]),
     );
@@ -281,6 +273,9 @@ const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
 
 TextStyle get _head => TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kText);
 
+String _songCount(int n) => '$n song${n == 1 ? '' : 's'}';
+
+/// The top five; "See all" opens the rest.
 class _SongsCard extends StatelessWidget {
   final ListenSummary s;
   const _SongsCard(this.s);
@@ -288,41 +283,122 @@ class _SongsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = pal;
-    final top = s.songs.take(5).toList();
-    // Tapping a song plays this list from there.
-    final playable = [for (final r in s.songs.take(50)) if (_trackOf(r.song) != null) _trackOf(r.song)!];
     return GlassCard(
       radius: 30,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Top songs', style: _head),
+        Row(children: [
+          Expanded(child: Text('Top songs', style: _head)),
+          if (s.songs.isNotEmpty) Text(_songCount(s.songs.length), style: TextStyle(fontSize: 13, color: p.muted)),
+        ]),
         const SizedBox(height: 6),
-        if (top.isEmpty)
+        if (s.songs.isEmpty)
           Padding(padding: const EdgeInsets.only(bottom: 10, top: 4), child: Text('A song counts after 20 seconds of listening.', style: TextStyle(fontSize: 13, color: p.muted))),
-        for (final (i, r) in top.indexed)
-          InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: _trackOf(r.song) == null ? null : () => playerService.playTracks(playable, start: playable.indexOf(_trackOf(r.song)!), shuffle: false),
-            child: SizedBox(
-              height: 58,
-              child: Row(children: [
-                SizedBox(width: 22, child: Text('${i + 1}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.muted))),
-                _art(r.song, 42, 13),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(r.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
-                    Text(r.song.artist.isEmpty ? 'Unknown artist' : r.song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
-                  ]),
-                ),
-                const SizedBox(width: 10),
-                Text('${r.plays} play${r.plays == 1 ? '' : 's'}', style: TextStyle(fontSize: 13, color: p.muted, fontFeatures: const [FontFeature.tabularFigures()])),
-              ]),
+        for (var i = 0; i < math.min(5, s.songs.length); i++) _SongRow(s, i),
+        if (s.songs.length > 5)
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size(0, 48)),
+              onPressed: () => _showAllSongs(context, s.range),
+              child: Text('See all ${_songCount(s.songs.length)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             ),
           ),
       ]),
     );
   }
+}
+
+/// Song number [i] of the summary. A tap plays the list from there.
+class _SongRow extends StatelessWidget {
+  final ListenSummary s;
+  final int i;
+  const _SongRow(this.s, this.i);
+
+  void _play() {
+    final list = [for (final r in s.songs) if (_trackOf(r.song) != null) _trackOf(r.song)!];
+    playerService.playTracks(list, start: list.indexOf(_trackOf(s.songs[i].song)!), shuffle: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pal, r = s.songs[i];
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: _trackOf(r.song) == null ? null : _play,
+      child: SizedBox(
+        height: 58,
+        child: Row(children: [
+          SizedBox(
+            width: 26,
+            child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${i + 1}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.muted))),
+          ),
+          _art(r.song, 42, 13),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(r.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
+              Text(r.song.artist.isEmpty ? 'Unknown artist' : r.song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.muted)),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Text('${r.plays} play${r.plays == 1 ? '' : 's'}', style: TextStyle(fontSize: 13, color: p.muted, fontFeatures: const [FontFeature.tabularFigures()])),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Every song of a range: a page on phones, a window on Windows.
+void _showAllSongs(BuildContext context, ListenRange range) {
+  if (Platform.isWindows) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(clipBehavior: Clip.antiAlias, child: SizedBox(width: 560, height: 680, child: ListeningSongs(range: range))),
+    );
+  } else {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        body: SafeArea(bottom: false, child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620), child: ListeningSongs(range: range)))),
+      ),
+    ));
+  }
+}
+
+class ListeningSongs extends StatelessWidget {
+  final ListenRange range;
+  const ListeningSongs({super.key, required this.range});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([listenHistory, store]),
+        builder: (context, _) {
+          final s = listenHistory.summary(range);
+          return Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Row(children: [
+                GlassIconButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onPressed: () => Navigator.maybePop(context)),
+                Expanded(
+                  child: Column(children: [
+                    Text('Top songs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: kText)),
+                    Text('${range.label} · ${_songCount(s.songs.length)}', style: TextStyle(fontSize: 13, color: kMuted)),
+                  ]),
+                ),
+                const SizedBox(width: 44),
+              ]),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: EdgeInsets.fromLTRB(18, 4, 18, 24 + MediaQuery.paddingOf(context).bottom),
+                itemCount: s.songs.length,
+                itemExtent: 58,
+                itemBuilder: (_, i) => Material(type: MaterialType.transparency, child: _SongRow(s, i)),
+              ),
+            ),
+          ]);
+        },
+      );
 }
 
 class _ArtistsCard extends StatelessWidget {
@@ -361,40 +437,6 @@ class _ArtistsCard extends StatelessWidget {
                       ),
               ),
           ]),
-      ]),
-    );
-  }
-}
-
-class _GenresCard extends StatelessWidget {
-  final ListenSummary s;
-  const _GenresCard(this.s);
-
-  @override
-  Widget build(BuildContext context) {
-    final p = pal;
-    final top = s.genres.take(4).toList();
-    return GlassCard(
-      radius: 30,
-      padding: const EdgeInsets.all(18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('Top genres', style: _head)),
-          if (listenHistory.findingGenres) Text('Finding genres…', style: TextStyle(fontSize: 12, color: p.muted)),
-        ]),
-        const SizedBox(height: 14),
-        if (top.isEmpty)
-          Text(s.songs.isEmpty ? 'Genres show up once you have played some songs.' : 'No genres yet. They are looked up online for the songs you play.',
-              style: TextStyle(fontSize: 13, color: p.muted)),
-        for (final (i, (name, share)) in top.indexed) ...[
-          if (i > 0) const SizedBox(height: 16),
-          Row(children: [
-            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text))),
-            Text('${(share * 100).round()}%', style: TextStyle(fontSize: 14, color: p.muted)),
-          ]),
-          const SizedBox(height: 7),
-          ClipRRect(borderRadius: BorderRadius.circular(9), child: LinearProgressIndicator(value: share, minHeight: 8, color: p.text, backgroundColor: p.track)),
-        ],
       ]),
     );
   }
@@ -478,8 +520,6 @@ class ListeningShareCard extends StatelessWidget {
                 ),
               Row(children: [
                 if (s.artists.isNotEmpty) fact('Top artist', s.artists.first.$1),
-                if (s.artists.isNotEmpty && s.genres.isNotEmpty) const SizedBox(width: 12),
-                if (s.genres.isNotEmpty) fact('Top genre', s.genres.first.$1),
               ]),
             ]),
           ),

@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:spotvault_mobile/library_store.dart';
 import 'package:spotvault_mobile/listening.dart';
 import 'package:test/test.dart';
@@ -17,8 +15,7 @@ void main() {
     store = LibraryStore()..baseDir = await Directory.systemTemp.createTemp('sv_listen');
     clock = DateTime(2026, 12, 22, 15);
   });
-  http.Client offline() => MockClient((_) async => throw const SocketException('offline'));
-  ListenHistory make([http.Client Function()? c]) => ListenHistory(store, now: () => clock, client: c ?? offline)..genrePause = Duration.zero;
+  ListenHistory make() => ListenHistory(store, now: () => clock);
 
   /// Listens for [secs] seconds like the player does.
   void listen(ListenHistory h, PlayCounter c, Track t, int secs, {int from = 0}) {
@@ -102,7 +99,7 @@ void main() {
     expect(h.summary(ListenRange.month).bars.map((b) => b.label), ['1–7', '8–14', '15–21', '22–28', '29–31']);
     final year = h.summary(ListenRange.year);
     expect(year.totalMs, 290000);
-    expect(year.bars[10].ms, 100000);
+    expect(year.bars.map((b) => (b.label, b.ms, b.total)), [('Nov', 100000, false), ('Dec', 190000, false), ('All time', 290000, true)]);
     expect(year.songs.first.song.title, 'Slow Motion');
     expect(year.songs.first.plays, 2);
     expect(year.artists.first.$1, 'Low Tide');
@@ -128,6 +125,30 @@ void main() {
     final all = h.summary(ListenRange.all);
     expect(all.songs.single.plays, 15);
     expect(all.artists.single.$2, 630000);
+    // Everything so far was this year: Year is the same as All time.
+    final year = h.summary(ListenRange.year);
+    expect(year.songs.single.plays, 15);
+    expect(year.artists.single.$2, 630000);
+    expect(year.songsSince, isNull);
+    expect(all.bars.map((b) => b.label), ['Dec']);
+    // Next year only what was heard then.
+    clock = DateTime(2027, 2, 3, 12);
+    listen(h, PlayCounter(), store.tracks['2']!, 30);
+    final next = h.summary(ListenRange.year);
+    expect(next.songs.single.plays, 1);
+    expect(next.totalMs, 30000);
+    expect(next.bars.map((b) => (b.label, b.ms)), [('Jan', 0), ('Feb', 30000), ('All time', 660000)]);
+    expect(h.summary(ListenRange.all).bars.map((b) => b.label), ['Dec', 'Jan', 'Feb']);
+    clock = DateTime(2027, 12, 1);
+    expect(h.summary(ListenRange.all).bars.map((b) => b.label), ['2026', '2027']);
+  });
+
+  test('nothing heard yet', () {
+    final h = make();
+    for (final r in ListenRange.values) {
+      expect(h.summary(r).isEmpty, isTrue);
+      expect(h.summary(r).bars, isNotEmpty);
+    }
   });
 
   test('deleted songs and copies stay one entry', () {
@@ -145,37 +166,6 @@ void main() {
     await h.save();
     expect(File('${f.path}.broken').readAsStringSync(), '{oops');
     expect(jsonDecode(f.readAsStringSync())['songs'], isNotEmpty);
-  });
-
-  test('genres: matched, by artist, not found, and offline', () async {
-    var asked = 0, online = true;
-    final h = make(() => MockClient((r) async {
-          asked++;
-          if (!online) throw const SocketException('offline');
-          final term = r.url.queryParameters['term']!;
-          return http.Response.bytes(
-              utf8.encode(jsonEncode({
-                'results': [
-                  if (term.contains('aeroplane')) ...[
-                    {'trackName': 'Aeroplane', 'artistName': 'Red Hot Chili Peppers', 'primaryGenreName': 'Rock'},
-                    {'trackName': 'Aeroplane (From "Think Indie")', 'artistName': 'Paal Dabba', 'primaryGenreName': 'Tamil'},
-                  ],
-                  if (term.contains('Tide')) {'trackName': 'Other', 'artistName': 'Low Tide', 'primaryGenreName': 'Lo-fi'},
-                ],
-              })),
-              200);
-        }));
-    HeardSong s(String t, String a) => h.songs[ListenHistory.keyOf(t, a)] = HeardSong(ListenHistory.keyOf(t, a), title: t, artist: a);
-    final a = s('Aeroplane (From "Think Indie")', 'Paal Dabba'), b = s('Slow Motion', 'Low Tide'), c = s('Zzz', 'Nobody');
-    await h.findGenres([a, b, c]);
-    expect([a.genre, b.genre, c.genre], ['Tamil', 'Lo-fi', '']);
-    await h.findGenres([a, b, c]);
-    expect(asked, 3, reason: 'never asked twice');
-    online = false;
-    final d = s('New', 'Low Tide');
-    await h.findGenres([d]);
-    expect(d.genre, isNull, reason: 'tried again next time');
-    expect(h.findingGenres, isFalse);
   });
 
   test('times read naturally', () {

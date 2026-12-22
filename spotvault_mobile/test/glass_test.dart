@@ -42,7 +42,6 @@ void main() {
     store.userName = 'A very long name that goes on and on';
     final long = Track(id: 'x', path: 'a/x.m4a', title: 'A really long song title ' * 4, artist: 'An artist with a long name ' * 3, album: '', size: 1, mtime: 0, duration: 200);
     final h = ListenHistory(store)..heard(long, 60000, counted: true);
-    h.songs.values.single.genre = 'A long genre name for a small box';
     store.addListening(long, 400 * 3600000);
     final key = GlobalKey();
     await tester.pumpWidget(MaterialApp(home: Center(child: FittedBox(child: RepaintBoundary(key: key, child: ListeningShareCard(h.summary(ListenRange.week)))))));
@@ -52,6 +51,30 @@ void main() {
     final b = ByteData.sublistView(Uint8List.fromList(png!));
     expect(png.sublist(1, 4), 'PNG'.codeUnits);
     expect([b.getUint32(16), b.getUint32(20)], [1080, 1920]);
+  });
+
+  testWidgets('top songs: five, and the rest behind See all', (tester) async {
+    store.baseDir = Directory.systemTemp.createTempSync('sv_all');
+    store.artDir = Directory('${store.baseDir.path}/art')..createSync();
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() {
+      listenHistory.songs.clear();
+      listenHistory.days.clear();
+    });
+    for (var i = 1; i <= 14; i++) {
+      listenHistory.heard(Track(id: 'a$i', path: 'a/$i.m4a', title: 'Heard $i', artist: 'Artist', album: '', size: 1, mtime: 0, duration: 200), 60000 - i, counted: true);
+    }
+    await tester.pumpWidget(const MaterialApp(home: ListeningScreen()));
+    expect(find.textContaining('genre', findRichText: true), findsNothing);
+    expect(find.text('Heard 5'), findsOneWidget);
+    expect(find.text('Heard 6'), findsNothing);
+    await tester.tap(find.text('See all 14 songs'));
+    await tester.pumpAndSettle();
+    expect(find.text('7 days · 14 songs'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Heard 14'), 100, scrollable: find.descendant(of: find.byType(ListeningSongs), matching: find.byType(Scrollable)).first);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('summary: ranges switch, empty and large text fit', (tester) async {
@@ -66,7 +89,7 @@ void main() {
         home: MediaQuery(data: const MediaQueryData(size: Size(360, 640), textScaler: TextScaler.linear(1.4)), child: ListeningScreen(key: ValueKey(look))),
       ));
       for (final r in ListenRange.values) {
-        await tester.tap(find.text(r.label));
+        await tester.tap(find.text(r.label).first); // the tab; Year also has an "All time" bar
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '$look ${r.label}');
       }

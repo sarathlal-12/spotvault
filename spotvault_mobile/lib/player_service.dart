@@ -66,7 +66,7 @@ class PlayerService extends ChangeNotifier {
 
   PlayerService(this.store);
 
-  /// Songs, artists and genres by day for "Your listening" (set in app_state.dart).
+  /// Songs and artists by day for "Your listening" (set in app_state.dart).
   ListenHistory? history;
 
   SleepMode sleepMode = SleepMode.off;

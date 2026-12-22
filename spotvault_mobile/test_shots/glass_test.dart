@@ -28,7 +28,6 @@ Future<void> _font(String family, List<String> files) async {
 
 const _titles = ['Midnight Drive', 'Slow Motion', 'Neon Rain', 'Highway Hum', 'Golden Hour', 'Paper Planes', 'City Lights', 'Ocean Eyes'];
 const _artists = ['Night Cassette', 'Low Tide', 'Mira Vale', 'Night Cassette', 'Juno Bay'];
-const _genres = ['Synthwave', 'Lo-fi', 'Indie Pop', 'Synthwave', 'Tamil'];
 
 void main() {
   setUpAll(() async {
@@ -66,7 +65,6 @@ void main() {
       for (var n = 0; n < 23 - i * 3; n++) {
         listenHistory.heard(store.tracks['t$i']!, 180000, counted: true);
       }
-      listenHistory.songs[ListenHistory.keyOf(_titles[i], _artists[i % 5])]!.genre = _genres[i % 5];
     }
   });
 
@@ -115,6 +113,14 @@ void main() {
     testWidgets('home $dark', (t) => shot(t, const HomeShell(), 'home', dark: dark));
     testWidgets('player $dark', (t) => shot(t, const NowPlayingScreen(), 'player', dark: dark));
     testWidgets('summary $dark', (t) => shot(t, const ListeningScreen(), 'summary', dark: dark, size: const Size(390, 1330)));
+    for (final r in [ListenRange.year, ListenRange.all]) {
+      testWidgets('summary ${r.name} $dark', (t) async {
+        store.listenDays['2026-11-20'] = 18 * 3600000;
+        addTearDown(() => store.listenDays.remove('2026-11-20'));
+        await shot(t, const ListeningScreen(), 'summary-${r.name}', dark: dark, size: const Size(390, 1330), after: () => t.tap(find.text(r.label)));
+      });
+    }
+    testWidgets('all songs $dark', (t) => shot(t, const Scaffold(body: SafeArea(child: ListeningSongs(range: ListenRange.week))), 'songs', dark: dark));
     testWidgets('studio $dark', (t) => shot(t, const HomeShell(), 'studio', dark: dark, after: () async => currentTab.value = 2));
     testWidgets('search $dark', (t) => shot(t, const HomeShell(), 'search', dark: dark, after: () async => currentTab.value = 1));
     testWidgets('playlist $dark', (t) {
