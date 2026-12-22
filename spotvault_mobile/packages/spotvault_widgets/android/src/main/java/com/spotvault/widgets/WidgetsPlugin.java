@@ -58,7 +58,7 @@ public class WidgetsPlugin implements FlutterPlugin, MethodChannel.MethodCallHan
                     boolean ok = true;
                     try {
                         WidgetData.save(context, json);
-                        PlayerWidget.updateAll(context);
+                        SpotWidget.updateAll(context);
                     } catch (Exception e) {
                         Log.w("SpotVaultWidgets", "not updated", e);
                         ok = false;
@@ -80,7 +80,7 @@ public class WidgetsPlugin implements FlutterPlugin, MethodChannel.MethodCallHan
                 break;
             case "draw":
                 if ((context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) result.success(null);
-                else result.success(draw());
+                else result.success(draw((String) call.arguments));
                 break;
             default:
                 result.notImplemented();
@@ -137,10 +137,11 @@ public class WidgetsPlugin implements FlutterPlugin, MethodChannel.MethodCallHan
     }
 
     /** The widget as a picture, for the test on GitHub's emulator. */
-    private byte[] draw() {
+    private byte[] draw(String name) {
+        SpotWidget widget = name.equals("listening") ? new ListeningWidget() : name.equals("everything") ? new EverythingWidget() : new PlayerWidget();
         float dp = context.getResources().getDisplayMetrics().density;
-        int w = Math.round(320 * dp), h = Math.round(150 * dp);
-        View v = PlayerWidget.views(context, 320, 150).apply(context, new FrameLayout(context));
+        int w = Math.round(320 * dp), h = Math.round(widget.usualHeight() * dp);
+        View v = widget.views(context, 320, widget.usualHeight()).apply(context, new FrameLayout(context));
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         v.layout(0, 0, w, h);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);

@@ -71,8 +71,8 @@ void main() {
       print('OK $what');
     }
 
-    Future<void> shot(String name) async {
-      final png = await phone.invokeMethod<Uint8List>('draw', 'player');
+    Future<void> shot(String name, [String widget = 'player']) async {
+      final png = await phone.invokeMethod<Uint8List>('draw', widget);
       expect(png, isNotNull, reason: 'the widget was not drawn');
       if (shots.isNotEmpty) await http.post(Uri.parse('$shots/$name.png'), body: png);
     }
@@ -85,6 +85,24 @@ void main() {
     expect(await phone.invokeMethod('update', jsonEncode(homeWidgets.snapshot())), isTrue, reason: 'the shared folder is missing');
     await homeWidgets.push(force: true);
     await shot('$os-player-playing');
+    final others = ['listening', 'everything', if (Platform.isIOS) ...['lock-playing', 'lock-today']];
+    for (final w in others) {
+      await shot('$os-$w-new', w);
+    }
+    // A week of listening.
+    final now = DateTime.now();
+    for (final (i, min) in [38, 58, 31, 68, 45, 65, 7].indexed) {
+      store.listenDays[LibraryStore.dayKey(DateTime(now.year, now.month, now.day - 6 + i))] = min * 60000;
+    }
+    for (final (i, n) in [21, 17, 1].indexed) {
+      for (var k = 0; k < n; k++) {
+        listenHistory.heard(list[i], 60000, counted: true);
+      }
+    }
+    await homeWidgets.push(force: true);
+    for (final w in others) {
+      await shot('$os-$w', w);
+    }
 
     // The way a real button goes: phone -> player -> widgets, and back.
     await phone.invokeMethod('press', 'like');

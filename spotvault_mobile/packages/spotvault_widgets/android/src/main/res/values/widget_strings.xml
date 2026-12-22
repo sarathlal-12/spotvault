@@ -9,4 +9,14 @@
     <string name="widget_play">Play</string>
     <string name="widget_pause">Pause</string>
     <string name="widget_next">Next</string>
+    <string name="widget_listening">Your listening</string>
+    <string name="widget_listening_about">Your last 7 days and your top three songs.</string>
+    <string name="widget_everything">Player and listening</string>
+    <string name="widget_everything_about">The song that is playing, and your week below it.</string>
+    <string name="widget_week">Last 7 days</string>
+    <string name="widget_top_empty">Your top songs show up here</string>
+    <plurals name="widget_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
 </resources>

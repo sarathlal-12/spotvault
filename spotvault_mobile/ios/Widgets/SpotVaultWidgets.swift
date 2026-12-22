@@ -30,7 +30,7 @@ struct PlayerWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "SpotVaultPlayer", provider: WidgetProvider()) { entry in
       PlayerMediumView(snapshot: entry.snapshot, date: entry.date)
-        .containerBackground(for: .widget) { WidgetGlow(snapshot: entry.snapshot) }
+        .containerBackground(for: .widget) { WidgetGlow(cover: entry.snapshot?.cover) }
         .widgetURL(URL(string: "spotvault://open/player"))
     }
     .configurationDisplayName("Player")
@@ -39,9 +39,65 @@ struct PlayerWidget: Widget {
   }
 }
 
+struct ListeningWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "SpotVaultListening", provider: WidgetProvider()) { entry in
+      ListeningMediumView(snapshot: entry.snapshot, date: entry.date)
+        .containerBackground(for: .widget) { WidgetGlow(cover: entry.snapshot?.top.first?.cover) }
+        .widgetURL(URL(string: "spotvault://open/listening"))
+    }
+    .configurationDisplayName("Your listening")
+    .description("Your last 7 days and your top three songs.")
+    .supportedFamilies([.systemMedium])
+  }
+}
+
+struct EverythingWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "SpotVaultEverything", provider: WidgetProvider()) { entry in
+      EverythingLargeView(snapshot: entry.snapshot, date: entry.date)
+        .containerBackground(for: .widget) { WidgetGlow(cover: entry.snapshot?.cover) }
+        .widgetURL(URL(string: "spotvault://open/player"))
+    }
+    .configurationDisplayName("Player and listening")
+    .description("The song that is playing, and your week below it.")
+    .supportedFamilies([.systemLarge])
+  }
+}
+
+struct NowPlayingLockWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "SpotVaultNowPlayingLock", provider: WidgetProvider()) { entry in
+      NowPlayingLockView(snapshot: entry.snapshot, date: entry.date)
+        .containerBackground(for: .widget) { Color.clear }
+        .widgetURL(URL(string: "spotvault://open/player"))
+    }
+    .configurationDisplayName("Now playing")
+    .description("The song that is playing.")
+    .supportedFamilies([.accessoryRectangular])
+  }
+}
+
+struct TodayLockWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "SpotVaultTodayLock", provider: WidgetProvider()) { entry in
+      TodayLockView(snapshot: entry.snapshot, date: entry.date)
+        .containerBackground(for: .widget) { Color.clear }
+        .widgetURL(URL(string: "spotvault://open/listening"))
+    }
+    .configurationDisplayName("Minutes today")
+    .description("How long you listened today.")
+    .supportedFamilies([.accessoryCircular])
+  }
+}
+
 @main
 struct SpotVaultWidgets: WidgetBundle {
   var body: some Widget {
     PlayerWidget()
+    ListeningWidget()
+    EverythingWidget()
+    NowPlayingLockWidget()
+    TodayLockWidget()
   }
 }

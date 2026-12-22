@@ -33,6 +33,22 @@ struct WidgetSnapshot: Codable {
   /// False once the song must be over: the app was closed without a word.
   func isPlaying(_ date: Date) -> Bool { playing && (len <= 0 || date < ends) }
   var progress: Double { len > 0 ? min(max(pos / len, 0), 1) : 0 }
+
+  /// Listening per day in milliseconds, for the seven days up to [date]; today is last.
+  func week(_ date: Date) -> [Int] {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    return (0..<7).reversed().map { back in
+      let d = calendar.dateComponents([.year, .month, .day], from: calendar.date(byAdding: .day, value: -back, to: date) ?? date)
+      return days[String(format: "%04d-%02d-%02d", d.year ?? 0, d.month ?? 0, d.day ?? 0)] ?? 0
+    }
+  }
+
+  /// "48m", "5h 12m"
+  static func time(_ ms: Int) -> String {
+    let m = ms / 60000
+    return m < 60 ? "\(m)m" : m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)h \(m % 60)m"
+  }
 }
 
 /// The folder the app and the widgets share.

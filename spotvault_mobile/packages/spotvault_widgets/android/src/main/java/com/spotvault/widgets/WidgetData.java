@@ -8,20 +8,23 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.util.LruCache;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Locale;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** What the widgets show (sent by lib/home_widgets.dart), kept in a file for when the app is closed. */
 final class WidgetData {
     private static final int GLOW = 24;
-    private static String coverKey = "";
-    private static Bitmap cover, glow;
+    /** The small covers in use: file, date and size -> {cover, glow}. */
+    private static final LruCache<String, Bitmap[]> covers = new LruCache<>(6);
 
     private WidgetData() {}
 
@@ -46,32 +49,32 @@ final class WidgetData {
     }
 
     /** Loads the small cover and its glow once per cover. */
-    private static synchronized void load(String path) {
+    private static synchronized Bitmap[] load(String path) {
         File f = new File(path);
         String key = path + "|" + f.lastModified() + "|" + f.length();
-        if (key.equals(coverKey)) return;
-        coverKey = key;
-        cover = glow = null;
-        if (path.isEmpty() || !f.exists()) return;
+        Bitmap[] have = covers.get(key);
+        if (have != null) return have;
+        if (path.isEmpty() || !f.exists()) return new Bitmap[2];
         BitmapFactory.Options size = new BitmapFactory.Options();
         size.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(path, size);
         BitmapFactory.Options small = new BitmapFactory.Options();
         small.inSampleSize = Math.max(1, Integer.highestOneBit(Math.max(1, Math.min(size.outWidth, size.outHeight) / 200)));
         Bitmap b = BitmapFactory.decodeFile(path, small);
-        if (b == null) return;
-        cover = b;
-        glow = tone(b);
+        if (b == null) return new Bitmap[2];
+        Bitmap[] made = {b, tone(b)};
+        covers.put(key, made);
+        return made;
     }
 
     static synchronized Bitmap cover(String path, int size) {
-        load(path);
-        return cover == null ? null : rounded(cover, size, size, size * 0.26f);
+        Bitmap b = load(path)[0];
+        return b == null ? null : rounded(b, size, size, size * 0.26f);
     }
 
     static synchronized Bitmap glow(String path, int width, int height, float radius) {
-        load(path);
-        return glow == null ? null : rounded(glow, width, height, radius);
+        Bitmap b = load(path)[1];
+        return b == null ? null : rounded(b, width, height, radius);
     }
 
     /** The picture filling width x height, with round corners. */
@@ -86,6 +89,42 @@ final class WidgetData {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         paint.setShader(shader);
         new Canvas(to).drawRoundRect(0, 0, width, height, radius, radius, paint);
+        return to;
+    }
+
+    /** Listening per day in milliseconds, for the last seven days; today is last. */
+    static long[] week(JSONObject s) {
+        long[] week = new long[7];
+        JSONObject days = s.optJSONObject("days");
+        for (int i = 0; days != null && i < 7; i++) {
+            Calendar d = Calendar.getInstance();
+            d.add(Calendar.DAY_OF_MONTH, i - 6);
+            week[i] = days.optLong(String.format(Locale.ROOT, "%04d-%02d-%02d", d.get(Calendar.YEAR), d.get(Calendar.MONTH) + 1, d.get(Calendar.DAY_OF_MONTH)));
+        }
+        return week;
+    }
+
+    /** "48m", "5h 12m" */
+    static String time(long[] week) {
+        long ms = 0;
+        for (long d : week) ms += d;
+        long m = ms / 60000;
+        return m < 60 ? m + "m" : m % 60 == 0 ? m / 60 + "h" : m / 60 + "h " + m % 60 + "m";
+    }
+
+    /** Seven bars, the longest day in white. */
+    static Bitmap bars(long[] week, int width, int height) {
+        Bitmap to = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(to);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        long most = 1;
+        for (long d : week) most = Math.max(most, d);
+        float gap = width * 0.035f, bar = (width - gap * 6) / 7, round = bar * 0.22f;
+        for (int i = 0; i < 7; i++) {
+            float h = Math.max(height * 0.07f, height * (float) week[i] / most), x = i * (bar + gap);
+            paint.setColor(week[i] == most ? 0xFFFFFFFF : 0x5CFFFFFF);
+            canvas.drawRoundRect(x, height - h, x + bar, height, round, round, paint);
+        }
         return to;
     }
 

@@ -159,13 +159,26 @@ enum WidgetWriter {
 @MainActor
 enum WidgetPainter {
   static func draw(_ name: String, _ result: @escaping FlutterResult) {
-    let s = WidgetStore.read(), size = CGSize(width: 338, height: 158)
-    let view = PlayerMediumView(snapshot: s, date: Date())
-      .padding(16)
-      .frame(width: size.width, height: size.height)
-      .background { WidgetGlow(snapshot: s) }
-      .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    guard name == "player",
+    let s = WidgetStore.read(), now = Date()
+    func home<V: View>(_ v: V, _ cover: String?, _ height: CGFloat) -> (AnyView, CGSize) {
+      let size = CGSize(width: 338, height: height)
+      return (
+        AnyView(v.padding(16).frame(width: size.width, height: size.height).background { WidgetGlow(cover: cover) }
+          .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))), size)
+    }
+    func lock<V: View>(_ v: V, _ width: CGFloat, _ height: CGFloat) -> (AnyView, CGSize) {
+      (AnyView(v.frame(width: width, height: height).foregroundStyle(.white).background(Color(red: 0.2, green: 0.22, blue: 0.3))), CGSize(width: width, height: height))
+    }
+    let found: (AnyView, CGSize)?
+    switch name {
+    case "player": found = home(PlayerMediumView(snapshot: s, date: now), s?.cover, 158)
+    case "listening": found = home(ListeningMediumView(snapshot: s, date: now), s?.top.first?.cover, 158)
+    case "everything": found = home(EverythingLargeView(snapshot: s, date: now), s?.cover, 354)
+    case "lock-playing": found = lock(NowPlayingLockView(snapshot: s, date: now), 160, 72)
+    case "lock-today": found = lock(TodayLockView(snapshot: s, date: now), 72, 72)
+    default: found = nil
+    }
+    guard let (view, size) = found,
       let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first }).first
     else { return result(nil) }
     let host = UIHostingController(rootView: view.ignoresSafeArea())

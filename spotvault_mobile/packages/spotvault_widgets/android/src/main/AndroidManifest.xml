@@ -7,6 +7,18 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_player_info"/>
         </receiver>
+        <receiver android:name=".ListeningWidget" android:exported="true" android:label="@string/widget_listening">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_listening_info"/>
+        </receiver>
+        <receiver android:name=".EverythingWidget" android:exported="true" android:label="@string/widget_everything">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_everything_info"/>
+        </receiver>
         <!-- The widget buttons. -->
         <receiver android:name=".WidgetAction" android:exported="false"/>
     </application>
