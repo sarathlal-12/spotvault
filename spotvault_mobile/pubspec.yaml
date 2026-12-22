@@ -27,6 +27,9 @@ dependencies:
   qr_flutter: ^4.1.0
   serious_python: ^6.1.3
   shared_preferences: ^2.5.6
+  # Android widgets (the iPhone ones are in ios/Widgets).
+  spotvault_widgets:
+    path: packages/spotvault_widgets
   url_launcher: ^6.3.3
   wakelock_plus: ^1.8.2
   share_plus: ^13.3.1
@@ -43,6 +46,10 @@ flutter:
 # sqflite_android 2.4.5 calls Thread.threadId() (Java 19+), which fails to
 # compile against the Java 17 target. Pulled in by audio_service's art cache.
 dependency_overrides:
+  # Local copy: on iPhone, songs are prepared when they're about to play instead of
+  # the whole queue at once (search for "SpotVault:" in its darwin folder).
+  just_audio:
+    path: third_party/just_audio
   # Local copy with one hook (JustAudioMediaKit.onPlayer) for the Windows EQ.
   just_audio_media_kit:
     path: third_party/just_audio_media_kit

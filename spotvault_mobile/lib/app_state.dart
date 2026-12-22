@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'bt_share.dart';
+import 'home_widgets.dart';
 import 'library_store.dart';
 import 'listening.dart';
 import 'lyrics_service.dart';
@@ -16,6 +17,7 @@ final LibraryStore store = LibraryStore();
 final SyncService syncService = SyncService(store);
 final ListenHistory listenHistory = ListenHistory(store);
 final PlayerService playerService = PlayerService(store)..history = listenHistory;
+final HomeWidgets homeWidgets = HomeWidgets(playerService, store, listenHistory);
 final PcLink pcLink = PcLink(store, syncService)
   ..afterSync = playerService.refreshAfterSync
   ..onReady = playerService.playNext

@@ -358,7 +358,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       if (length == 0 || length == 1) continue;
 
       if (request.index < (length - 1) && request.index >= 0) {
-        await _player.move(length, request.index);
+        // SpotVault: the added song sits at length - 1; with length mpv ignored the move
+        // and played another song than the queue showed.
+        await _player.move(length - 1, request.index);
       }
     }
 

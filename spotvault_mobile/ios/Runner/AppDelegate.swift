@@ -10,22 +10,49 @@ import UserNotifications
   private var expiry: AppExpiry?
   private var capture: MicCapture?
 
+  /// The player started by a widget button while the app was closed (WidgetBridge.swift).
+  private(set) var backgroundEngine: FlutterEngine?
+  private var playerStarted = false
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    WidgetBridge.shared.startPlayer = { [weak self] in self?.startInBackground() }
+    WidgetCommands.run = { await WidgetBridge.shared.run($0) }
+    #if DEBUG
+    // For the test: start the way a widget button does, then show the screen.
+    if ProcessInfo.processInfo.environment["SV_BACKGROUND_START"] == "1" { startInBackground() }
+    #endif
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SpotVaultP2p") {
+    playerStarted = true
+    setUp(engineBridge.pluginRegistry)
+  }
+
+  private func startInBackground() {
+    if playerStarted { return }
+    playerStarted = true
+    let engine = FlutterEngine(name: "spotvault")
+    engine.run()
+    setUp(engine)
+    backgroundEngine = engine
+  }
+
+  private func setUp(_ plugins: FlutterPluginRegistry) {
+    GeneratedPluginRegistrant.register(with: plugins)
+    if let registrar = plugins.registrar(forPlugin: "SpotVaultWidgets") {
+      WidgetBridge.shared.attach(registrar.messenger())
+    }
+    if let registrar = plugins.registrar(forPlugin: "SpotVaultP2p") {
       p2p = P2pLink(messenger: registrar.messenger())
     }
-    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SpotVaultExpiry") {
+    if let registrar = plugins.registrar(forPlugin: "SpotVaultExpiry") {
       expiry = AppExpiry(messenger: registrar.messenger())
     }
-    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SpotVaultCapture") {
+    if let registrar = plugins.registrar(forPlugin: "SpotVaultCapture") {
       capture = MicCapture(messenger: registrar.messenger())
     }
   }

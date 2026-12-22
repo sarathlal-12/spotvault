@@ -53,6 +53,19 @@ jobs:
       - name: Build iOS app (unsigned)
         run: flutter build ios --release --no-codesign
 
+      # The app and its widgets share a folder (an app group). AltStore reads the
+      # group from the signature, so both get a signature without a certificate.
+      - name: Add the shared folder's permission
+        run: |
+          APP=build/ios/iphoneos/Runner.app
+          WIDGETS=$APP/PlugIns/SpotVaultWidgets.appex
+          find "$APP/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \;
+          codesign --force --sign - --entitlements ios/Widgets/Widgets.entitlements "$WIDGETS"
+          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements "$APP"
+          for x in "$WIDGETS" "$APP"; do
+            codesign -d --entitlements - --xml "$x" | grep -q group.com.spotvault.app.spotvaultMobile
+          done
+
       - name: Package IPA
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //; s/+.*//')

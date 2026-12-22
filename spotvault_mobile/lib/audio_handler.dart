@@ -57,13 +57,32 @@ class SpotVaultAudioHandler extends BaseAudioHandler with QueueHandler, SeekHand
     ));
   }
 
+  List<MediaItem> _sentQueue = const [];
+  MediaItem? _sentItem;
+  Duration? _sentDuration;
+
+  /// The player reports the same queue and song dozens of times per song change.
+  /// Sending a long queue and the cover to the phone each time froze the app for
+  /// a moment (3.0.0), so only what changed is sent.
   void _syncQueue() {
-    final items = [for (final s in _p.sequence) s.tag as MediaItem];
-    queue.add(items);
+    final seq = _p.sequence;
+    var same = seq.length == _sentQueue.length;
+    for (var i = 0; same && i < seq.length; i++) {
+      same = identical(seq[i].tag, _sentQueue[i]);
+    }
+    if (!same) queue.add(_sentQueue = [for (final s in seq) s.tag as MediaItem]);
+
     final i = _p.currentIndex;
-    if (i != null && i >= 0 && i < items.length) {
+    if (i != null && i >= 0 && i < _sentQueue.length) {
+      final item = _sentQueue[i], known = item.duration;
+      // The song's own length is good enough unless the player's differs clearly.
       final d = _p.duration;
-      mediaItem.add(d == null ? items[i] : items[i].copyWith(duration: d));
+      final length = d == null || (known != null && (d - known).abs() < const Duration(seconds: 1)) ? known : d;
+      if (!identical(item, _sentItem) || length != _sentDuration) {
+        _sentItem = item;
+        _sentDuration = length;
+        mediaItem.add(length == known ? item : item.copyWith(duration: length));
+      }
     }
     _broadcast();
   }

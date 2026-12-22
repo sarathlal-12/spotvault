@@ -58,6 +58,39 @@ jobs:
       - name: Run the on-phone download test
         run: flutter test integration_test/phone_download_test.dart -d "$UDID" --reporter expanded
 
+      # On its own, so a download problem can't hide a player problem.
+      - name: Run the queue test
+        if: success() || failure()
+        run: flutter test integration_test/queue_test.dart -d "$UDID" --reporter expanded
+
+      - name: Run the widget test
+        if: success() || failure()
+        run: |
+          python3 ../.github/scripts/shots.py "$RUNNER_TEMP/shots" &
+          flutter test integration_test/widgets_test.dart -d "$UDID" --dart-define=SHOTS=http://127.0.0.1:8099 --reporter expanded
+
+      # A widget button starts the player without a screen; the screen must join it.
+      - name: Start in the background, then open the app
+        if: success() || failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          flutter build ios --simulator --debug
+          test -d build/ios/iphonesimulator/Runner.app/PlugIns/SpotVaultWidgets.appex
+          xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
+          for start in 0 1; do
+            xcrun simctl terminate "$UDID" com.spotvault.app.spotvaultMobile || true
+            SIMCTL_CHILD_SV_BACKGROUND_START=$start xcrun simctl launch "$UDID" com.spotvault.app.spotvaultMobile
+            sleep 20
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/ios-app-background-start-$start.png"
+            xcrun simctl spawn "$UDID" launchctl list | grep com.spotvault.app.spotvaultMobile
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: widget-pictures-ios
+          path: ${{ runner.temp }}/shots
+
       - name: Simulator log (on failure)
         if: failure()
         run: xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "Runner"' | grep -viE "CoreAnalytics|AXRuntime|UIKit|BackBoard|FrontBoard" | tail -300
@@ -98,6 +131,9 @@ jobs:
           cp ../src/sources.py python/
           dart run serious_python:main package python -p Android -r -r -r python/requirements.txt --cleanup-packages
 
+      - name: Receive widget pictures
+        run: nohup python3 ../.github/scripts/shots.py "$RUNNER_TEMP/shots" > /dev/null 2>&1 &
+
       - name: Run the on-phone download test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -106,4 +142,12 @@ jobs:
           target: google_apis
           disable-animations: true
           working-directory: spotvault_mobile
-          script: flutter test integration_test/phone_download_test.dart -d emulator-5554 --reporter expanded || (adb logcat -d | grep -iE 'python|serious|flet|flutter|AndroidRuntime|DEBUG' | tail -300; exit 1)
+          script: |
+            bash ../.github/scripts/android_widgets.sh
+            flutter test integration_test/phone_download_test.dart -d emulator-5554 --reporter expanded || (adb logcat -d | grep -iE 'python|serious|flet|flutter|AndroidRuntime|DEBUG' | tail -300; exit 1)
+
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: widget-pictures-android
+          path: ${{ runner.temp }}/shots

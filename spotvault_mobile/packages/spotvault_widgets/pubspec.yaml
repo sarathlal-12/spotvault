@@ -1,0 +1,19 @@
+name: spotvault_widgets
+description: SpotVault's Android widgets. A plugin, so it is there whenever the player runs, also without a screen.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.spotvault.widgets
+        pluginClass: WidgetsPlugin

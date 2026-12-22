@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -381,8 +382,15 @@ class LibraryStore extends ChangeNotifier {
   bool _saving = false;
   bool _saveAgain = false;
 
+  Timer? _soon;
+
+  /// Saves in a moment. A song change asks for several saves at once; one is enough.
+  void saveSoon() => _soon ??= Timer(const Duration(milliseconds: 1500), save);
+
   /// Writes atomically (temp file + rename) so a crash never corrupts it.
   Future<void> save() async {
+    _soon?.cancel();
+    _soon = null;
     if (_saving) {
       _saveAgain = true;
       return;
@@ -723,7 +731,8 @@ class LibraryStore extends ChangeNotifier {
     recent.remove(id);
     recent.insert(0, id);
     if (recent.length > 50) recent = recent.sublist(0, 50);
-    changed();
+    changed(persist: false);
+    saveSoon();
   }
 
   // ---------------------------------------------------------------- Vault Lab

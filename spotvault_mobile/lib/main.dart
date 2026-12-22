@@ -18,6 +18,7 @@ import 'ui/qr.dart';
 import 'app_expiry.dart';
 import 'app_state.dart';
 import 'audio_handler.dart';
+import 'home_widgets.dart';
 import 'ui/menus.dart' show shareSongs;
 import 'ui/nearby_ui.dart';
 import 'ui/net_jam_ui.dart';
@@ -25,6 +26,7 @@ import 'ui/aurora.dart';
 import 'ui/common.dart';
 import 'ui/lab_screen.dart';
 import 'ui/library_screen.dart';
+import 'ui/listening_ui.dart' show openListening;
 import 'ui/search_screen.dart';
 import 'ui/sync_screen.dart';
 import 'ui/trending_view.dart';
@@ -62,6 +64,8 @@ Future<void> main() async {
   // In a Jam the Jam picks the next song, so autoplay waits.
   playerService.autoplayBlocked = () => nearbyService.inJam || netJam.active;
   await playerService.init();
+  // Phones: Home Screen and Lock Screen widgets.
+  if (HomeWidgets.supported) unawaited(homeWidgets.start());
   // Windows: show in the Win+A media box and answer the keyboard media keys.
   // (audio_service, used on phones, has no Windows support.)
   if (Platform.isWindows) WindowsMedia(playerService, store).start();
@@ -243,8 +247,18 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _openLink(Uri uri) {
-    final link = SpotLink.parse(uri.toString());
     final ctx = navKey.currentContext;
+    // A tap on a widget: spotvault://open/player or spotvault://open/listening.
+    if (uri.scheme == 'spotvault' && uri.host == 'open' && ctx != null) {
+      navKey.currentState!.popUntil((r) => r.isFirst);
+      if (uri.path == '/listening') {
+        openListening(ctx);
+      } else if (playerService.hasQueue) {
+        openNowPlaying(ctx);
+      }
+      return;
+    }
+    final link = SpotLink.parse(uri.toString());
     if (link == null || ctx == null) return;
     if (link.kind == 'jam') {
       openJamLink(ctx, link);

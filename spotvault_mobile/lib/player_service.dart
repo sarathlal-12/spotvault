@@ -111,7 +111,20 @@ class PlayerService extends ChangeNotifier {
     player.loopModeStream.listen((m) {
       if (m == _loopWanted) _loopWanted = null;
     });
-    player.sequenceStateStream.listen((_) => notifyListeners());
+    player.sequenceStateStream.listen((s) {
+      // It repeats itself many times per song change; screens only need the changes.
+      final old = _lastSeq;
+      _lastSeq = s;
+      if (old != null &&
+          old.currentIndex == s.currentIndex &&
+          old.shuffleModeEnabled == s.shuffleModeEnabled &&
+          old.loopMode == s.loopMode &&
+          listEquals(old.sequence, s.sequence) &&
+          listEquals(old.shuffleIndices, s.shuffleIndices)) {
+        return;
+      }
+      notifyListeners();
+    });
     player.playerStateStream.listen((s) {
       notifyListeners();
       if (s.processingState == ProcessingState.completed) {
@@ -132,9 +145,11 @@ class PlayerService extends ChangeNotifier {
         if (keepGoing && (onlineList || (!previewing && loopMode == LoopMode.off))) _autoplayAfter(seed);
       }
       if (!s.playing) {
-        _persist();
+        // Just paused: save at once, the app may be closed right after.
+        _persist(now: _wasPlaying);
         history?.save();
       }
+      _wasPlaying = s.playing;
     });
     player.errorStream.listen((e) => debugPrint('player error: $e'));
 
@@ -265,8 +280,23 @@ class PlayerService extends ChangeNotifier {
   /// Builds a playable source for [t] (used by Jam to add songs as they arrive).
   AudioSource sourceFor(Track t) => _source(t);
 
+  SequenceState? _lastSeq;
+
+  /// Whether [tracks] is exactly the queue that's loaded, so song [start] is at [start].
+  bool _isLoaded(List<Track> tracks, int start, bool? shuffle) {
+    if (start < 0 || start >= tracks.length || shuffle == true || shuffleOn || previewing || onlineList || _queued.isNotEmpty) return false;
+    if (player.processingState == ProcessingState.idle || player.sequence.length != tracks.length) return false;
+    for (final (i, s) in player.sequence.indexed) {
+      if ((s.tag as MediaItem).id != tracks[i].id) return false;
+    }
+    return File(_pathOf(tracks[start])).existsSync();
+  }
+
   // ------------------------------------------------------------ actions
   Future<void> playTracks(List<Track> tracks, {int start = 0, bool? shuffle}) async {
+    // Another song of the list that's already loaded: jump there. Loading a long
+    // playlist again for every tap froze the app for a moment.
+    if (_isLoaded(tracks, start, shuffle)) return jumpTo(start);
     await _dropPreview();
     final startTrack = (start >= 0 && start < tracks.length) ? tracks[start] : null;
     var list = _playable(tracks);
@@ -926,7 +956,9 @@ class PlayerService extends ChangeNotifier {
   /// starting, and saving then wiped the queue to resume (before 2.5.0).
   bool _restored = false;
 
-  void _persist() {
+  bool _wasPlaying = false;
+
+  void _persist({bool now = false}) {
     if (previewing || !_restored) return;
     final seq = player.sequence;
     store.resumeQueue = [for (final s in seq) (s.tag as MediaItem).id];
@@ -934,7 +966,7 @@ class PlayerService extends ChangeNotifier {
     store.resumePositionMs = player.position.inMilliseconds;
     store.resumeShuffle = shuffleOn;
     store.resumeLoop = loopMode.index;
-    store.save();
+    now ? store.save() : store.saveSoon();
   }
 
   Future<void> _restore() async {
