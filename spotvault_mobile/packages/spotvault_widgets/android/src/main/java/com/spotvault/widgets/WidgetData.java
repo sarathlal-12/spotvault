@@ -100,6 +100,10 @@ final class WidgetData {
 
     /** The same sums as toneGlow in lib/ui/glass.dart (dark): dark enough for white text on every cover. */
     private static Bitmap tone(Bitmap from) {
+        // By halves, so every pixel counts: in one step a fine line in the cover becomes a row of dots.
+        while (from.getWidth() >= GLOW * 2 && from.getHeight() >= GLOW * 2) {
+            from = Bitmap.createScaledBitmap(from, from.getWidth() / 2, from.getHeight() / 2, true);
+        }
         Bitmap small = Bitmap.createScaledBitmap(from, GLOW, GLOW, true).copy(Bitmap.Config.ARGB_8888, true);
         int[] px = new int[GLOW * GLOW];
         small.getPixels(px, 0, GLOW, 0, 0, GLOW, GLOW);
