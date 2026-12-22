@@ -24,7 +24,9 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -130,9 +132,17 @@ YDL_BASE = {
     "retries": 5,
     "fragment_retries": 5,
     "socket_timeout": NET_TIMEOUT,
+    "fixup": "never",
+    "hls_prefer_native": True,
+    # A missing piece must fail the download, not leave a gap in the song.
+    "skip_unavailable_fragments": False,
 }
 # Formats a phone can play without converting: AAC/m4a first, then mp3.
 AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=mp3]/bestaudio[acodec=mp3]"
+
+# YouTube's streamed copy of the same audio. Its links keep working when the
+# direct file answers 403; m4a_fix turns the result into a normal m4a.
+STREAMED_FORMAT = "234/bestaudio[protocol^=m3u8]"
 
 _jobs = {}
 _queue = []
@@ -234,22 +244,111 @@ def _defrag(path):
         log("defragment failed:", type(e).__name__, e)
 
 
-def _run(job):
+def _why(e):
+    """'link' (this file link was refused), 'bot' (YouTube wants a sign-in), 'net' or ''."""
+    m = str(e).lower()
+    if "not a bot" in m or "sign in to confirm" in m and "age" not in m:
+        return "bot"
+    if "403" in m or "forbidden" in m:
+        return "link"
+    if any(w in m for w in ("timed out", "resolve", "connection", "network", "unreachable")):
+        return "net"
+    return ""
+
+
+def _grab(url, fmt, folder):
+    """One download try. Returns (path, info)."""
     import yt_dlp
-    folder_dir = os.path.join(MUSIC, job["folder"])
-    tmp = os.path.join(folder_dir, ".sv_tmp")
-    os.makedirs(tmp, exist_ok=True)
-    opts = dict(YDL_BASE, format=AUDIO_FORMAT, logger=_Quiet(),
-                outtmpl={"default": os.path.join(tmp, "%(id)s.%(ext)s")})
+    opts = dict(YDL_BASE, format=fmt, logger=_Quiet(),
+                outtmpl={"default": os.path.join(folder, "%(id)s.%(ext)s")})
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(job["url"], download=True)
+        info = ydl.extract_info(url, download=True)
         if info.get("_type") == "playlist":
             info = (info.get("entries") or [None])[0] or {}
         reqs = info.get("requested_downloads") or []
-        src = reqs[0].get("filepath") if reqs else ydl.prepare_filename(info)
-    if not src or not os.path.exists(src):
+        path = reqs[0].get("filepath") if reqs else ydl.prepare_filename(info)
+    if not path or not os.path.exists(path):
         raise RuntimeError("No playable audio for this song")
+    if path.lower().endswith((".mp4", ".m4a", ".aac")):
+        import m4a_fix
+        path = m4a_fix.adts_to_m4a(path) or path
+    _defrag(path)
+    return path, info
 
+
+def _fetch(url, folder, step=lambda text: None):
+    """Downloads a song into [folder], getting past YouTube's random refusals:
+    every try starts over with fresh links, and the second uses the streamed copy."""
+    youtube = "youtube.com" in url or "youtu.be" in url
+    plan = [AUDIO_FORMAT, STREAMED_FORMAT, AUDIO_FORMAT] if youtube else [AUDIO_FORMAT, AUDIO_FORMAT]
+    first, bots = None, 0
+    for i, fmt in enumerate(plan):
+        work = tempfile.mkdtemp(prefix="try", dir=folder)
+        try:
+            path, info = _grab(url, fmt, work)
+            dest = os.path.join(folder, os.path.basename(path))
+            os.replace(path, dest)
+            if i:
+                log(f"try {i + 1} worked")
+            return dest, info
+        except Exception as e:
+            log(f"try {i + 1} failed:", type(e).__name__, str(e)[:200])
+            first = first or e
+            why = _why(e)
+            bots += why == "bot"
+            # A song without a streamed copy still gets its last direct try.
+            if bots > 1 or (not why and fmt != STREAMED_FORMAT):
+                break
+            if i + 1 < len(plan):
+                step("Trying another way\u2026")
+                time.sleep(2 if why == "bot" else 0.5)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    raise first
+
+
+def _other_version(job, why):
+    """Another upload of the job's song that really downloads, or None. It is
+    kept as a preview file, so listening to it and saving it are instant."""
+    # YouTube asking for a sign-in usually blocks its other uploads too.
+    order = ("soundcloud", "ytmusic", "youtube") if why == "bot" else sources.CLEAN_ORDER
+    tried = 0
+    for r in sources.other_versions(job["title"], job["artist"], job["secs"], job["url"], order):
+        _, clean = sources.normalize_url(r["url"])
+        if not clean or clean == job["url"]:
+            continue
+        if tried >= 4:
+            break
+        tried += 1
+        try:
+            _preview_file(clean)
+        except Exception as e:
+            log("other version failed:", clean, type(e).__name__)
+            continue
+        return {"title": r["title"], "artist": r["artist"], "duration": r["duration"], "url": clean,
+                "thumb": r["thumb"], "source": sources.source_name_for_url(clean)}
+    return None
+
+
+def _run(job):
+    folder_dir = os.path.join(MUSIC, job["folder"])
+    tmp = os.path.join(folder_dir, ".sv_tmp")
+    os.makedirs(tmp, exist_ok=True)
+    try:
+        ready = _ready.get(job["url"])
+        if ready and os.path.exists(ready[0]):
+            # Already here from listening to it.
+            src, info = os.path.join(tmp, os.path.basename(ready[0])), ready[1]
+            shutil.copyfile(ready[0], src)
+        else:
+            src, info = _fetch(job["url"], tmp, lambda text: job.update(step=text))
+        _store(job, folder_dir, src, info)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _store(job, folder_dir, src, info):
+    """Names, tags and moves a downloaded file into its playlist folder."""
     title = job["title"] or info.get("track") or info.get("title") or "Unknown"
     artist = job["artist"] or info.get("artist") or info.get("uploader") or info.get("channel") or ""
     album = info.get("album") or ""
@@ -261,7 +360,6 @@ def _run(job):
         os.remove(src)
     else:
         os.replace(src, dest)
-        _defrag(dest)
         art = _art_bytes(job["thumb"], info)
         if art:
             os.makedirs(ART, exist_ok=True)
@@ -270,10 +368,6 @@ def _run(job):
             job["art"] = os.path.join(ART, job["id"] + ".img")
         # Streamed (HLS) files are fragmented MP4, where mutagen can't read the length.
         job["duration"] = _tag(dest, title, artist, album, art) or float(info.get("duration") or 0)
-    try:
-        os.rmdir(tmp)
-    except OSError:
-        pass
     st = os.stat(dest)
     if already:
         try:
@@ -313,9 +407,23 @@ def _worker():
             msg = str(e)
             msg = re.sub(r"^ERROR:\s*", "", msg)
             msg = re.sub(r"\x1b\[[0-9;]*m", "", msg)
-            job.update(state="failed", error=(msg or type(e).__name__)[:240])
             log("download failed:", type(e).__name__, msg)
             log(traceback.format_exc())
+            why, alt = _why(e), None
+            if why != "net" and job["title"]:
+                job["step"] = "Looking for another version\u2026"
+                try:
+                    alt = _other_version(job, why)
+                except Exception:
+                    log("other version search failed:", traceback.format_exc())
+            job.update(state="failed", why=why, alt=alt, error=(msg or type(e).__name__)[:240])
+
+
+def _number(v):
+    try:
+        return max(0.0, float(v))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def start_download(data):
@@ -327,6 +435,7 @@ def start_download(data):
     job = {"id": uuid.uuid4().hex[:12], "state": "queued", "url": clean, "folder": folder,
            "title": str(data.get("title", ""))[:200], "artist": str(data.get("artist", ""))[:200],
            "thumb": str(data.get("thumb", ""))[:1000], "path": "", "error": "", "art": "",
+           "secs": _number(data.get("secs")), "step": "", "why": "", "alt": None,
            "duration": 0, "created": time.time()}
     with _cv:
         now = time.time()
@@ -339,11 +448,24 @@ def start_download(data):
 
 
 PREVIEWS = os.path.join(os.getcwd(), "previews")
+_ready = {}  # song link -> (preview file, info)
+_preview_lock = threading.Lock()
 
 
 def _preview_file(url):
-    """Downloads a streamed-in-pieces song to a cache file for previewing."""
-    import yt_dlp
+    """Downloads a song to a cache file for previewing. Players ask for the same
+    song several times at once, so only the first asks the internet."""
+    with _preview_lock:
+        hit = _ready.get(url)
+        if hit and os.path.exists(hit[0]):
+            os.utime(hit[0])
+            return hit[0]
+        path, info = _fetch(url, _clean_previews())
+        _ready[url] = (path, info)
+        return path
+
+
+def _clean_previews():
     os.makedirs(PREVIEWS, exist_ok=True)
     # Keep the cache small: drop previews older than an hour.
     now = time.time()
@@ -354,19 +476,17 @@ def _preview_file(url):
                 os.remove(p)
         except OSError:
             pass
-    opts = dict(YDL_BASE, format=AUDIO_FORMAT, logger=_Quiet(),
-                outtmpl={"default": os.path.join(PREVIEWS, "%(extractor)s-%(id)s.%(ext)s")})
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        reqs = info.get("requested_downloads") or []
-        path = reqs[0].get("filepath") if reqs else ydl.prepare_filename(info)
-    if not path or not os.path.exists(path):
-        raise RuntimeError("No playable stream")
-    _defrag(path)
-    return path
+    return PREVIEWS
+
+
+def _file_mime(path):
+    return "audio/mpeg" if path.lower().endswith(".mp3") else "audio/mp4"
 
 
 def stream_for(url):
+    ready = _ready.get(url)
+    if ready and os.path.exists(ready[0]):
+        return "file:" + ready[0], {}, _file_mime(ready[0])
     with _streams_lock:
         hit = _streams.get(url)
         if hit and time.time() - hit[0] < 1800:
@@ -577,7 +697,7 @@ class Handler(BaseHTTPRequestHandler):
             direct, headers, mime = stream_for(clean)
         except Exception as e:
             log("preview failed:", type(e).__name__, e)
-            return self._error(502, f"Preview failed: {type(e).__name__}")
+            return self._preview_downloaded(clean)
         if direct.startswith("file:"):
             return self._serve_local(direct[5:], mime)
         rng = self.headers.get("Range", "")
@@ -591,7 +711,8 @@ class Handler(BaseHTTPRequestHandler):
             if up.status_code not in (200, 206):
                 with _streams_lock:
                     _streams.pop(clean, None)
-                return self._error(502, f"Stream answered {up.status_code}")
+                log("preview stream answered", up.status_code)
+                return self._preview_downloaded(clean)
             self.send_response(up.status_code)
             self.send_header("Content-Type", mime)
             self.send_header("Accept-Ranges", "bytes")
@@ -604,6 +725,15 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
         finally:
             up.close()
+
+
+    def _preview_downloaded(self, url):
+        """The live stream was refused: fetch the song the way downloads do and play that."""
+        try:
+            path = _preview_file(url)
+        except Exception as e:
+            return self._error(502, f"Preview failed: {type(e).__name__}")
+        return self._serve_local(path, _file_mime(path))
 
 
 class Server(ThreadingHTTPServer):

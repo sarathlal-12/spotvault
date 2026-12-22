@@ -82,6 +82,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>SpotVault saves the listening picture you share to your photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pick a photo to use as a playlist cover.</string>
 	<key>UIBackgroundModes</key>

@@ -100,9 +100,10 @@ class LookCard extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          chip('Minimal', isMinimal && !isCloud, () => _style('minimal')),
+          chip('Minimal', isMinimal && !isInk, () => _style('minimal')),
           chip('Crimson', !isMinimal, () => _style('crimson')),
           chip('Cloud', isCloud, () => _style('cloud')),
+          chip('Glass', isGlass, () => _style('glass')),
           const SizedBox(width: 6),
           chip('Dark', darkMode.value, () => setDarkMode(true)),
           chip('Light', !darkMode.value, () => setDarkMode(false)),

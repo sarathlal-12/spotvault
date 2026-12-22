@@ -6,6 +6,7 @@ import '../app_state.dart';
 import 'wave_shape.dart';
 import '../library_store.dart';
 import 'aurora.dart';
+import 'glass.dart';
 import 'menus.dart';
 import 'now_playing_screen.dart';
 import 'wave_progress.dart';
@@ -222,8 +223,7 @@ class MiniPlayerBar extends StatelessWidget {
             if (v < -300) onNext();
             if (v > 300) onPrevious();
           },
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: _miniPanel(
             decoration: BoxDecoration(
               color: pal.dark ? const Color(0xF2171717) : const Color(0xF5FFFFFF),
               borderRadius: BorderRadius.circular(20),
@@ -232,7 +232,6 @@ class MiniPlayerBar extends StatelessWidget {
                 BoxShadow(color: Colors.black.withValues(alpha: pal.dark ? 0.35 : 0.10), blurRadius: 30, offset: const Offset(0, 12)),
               ],
             ),
-            clipBehavior: Clip.antiAlias,
             child: Stack(
               children: [
                 Padding(
@@ -366,7 +365,7 @@ void openNowPlaying(BuildContext context) {
   Navigator.of(context).push(PageRouteBuilder(
     transitionDuration: const Duration(milliseconds: 480),
     reverseTransitionDuration: const Duration(milliseconds: 360),
-    pageBuilder: (_, __, ___) => const NowPlayingScreen(),
+    pageBuilder: (_, __, ___) => const GlassPage(child: NowPlayingScreen()),
     transitionsBuilder: (_, anim, __, child) {
       final c = CurvedAnimation(parent: anim, curve: const Cubic(0.2, 0.8, 0.2, 1), reverseCurve: Curves.easeInCubic);
       return FadeTransition(
@@ -379,6 +378,12 @@ void openNowPlaying(BuildContext context) {
     },
   ));
 }
+
+/// The mini player's body: frosted in the Glass look, solid otherwise.
+Widget _miniPanel({required BoxDecoration decoration, required Widget child}) => Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: isGlass ? FrostedBar(child: child) : Container(decoration: decoration, clipBehavior: Clip.antiAlias, child: child),
+    );
 
 /// Playlist grid columns: 2 on a phone held upright, more when it is turned
 /// sideways or on a bigger screen (2.5.0).

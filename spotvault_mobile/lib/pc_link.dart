@@ -44,7 +44,14 @@ class DlJob {
   final bool playWhenReady;
   DlState state = DlState.connecting;
   String message;
-  DlJob(this.song, this.folder, this.playlistTitle, {this.playWhenReady = false, bool onPhone = true})
+
+  /// Every playlist the song should end up in.
+  final List<PlaylistInfo> playlists;
+
+  /// The song can't be downloaded, but this other upload of it can. Nothing is
+  /// saved until the user says so ([PcLink.saveOther]).
+  OnlineSong? other;
+  DlJob(this.song, this.folder, this.playlistTitle, {this.playWhenReady = false, this.playlists = const [], bool onPhone = true})
       : message = onPhone ? 'Starting…' : 'Connecting to your PC…';
 
   bool get finished => state == DlState.saved || state == DlState.failed;
@@ -76,6 +83,9 @@ class PcLink extends ChangeNotifier {
 
   /// Ghost Queue: called with the song once it is on the phone.
   Future<void> Function(Track)? onReady;
+
+  /// A song couldn't be downloaded, but another version was found ([DlJob.other]).
+  void Function(DlJob)? onOtherVersion;
 
   /// True when songs are downloaded on the phone, false when the PC does it.
   bool get onPhone => !store.useBridge;
@@ -238,7 +248,7 @@ class PcLink extends ChangeNotifier {
   /// Saves [song] into [playlist], and into [also] too: downloaded once, shown in each.
   Future<void> download(OnlineSong song, PlaylistInfo playlist, {List<PlaylistInfo> also = const [], bool playWhenReady = false}) async {
     final phone = onPhone;
-    final job = DlJob(song, playlist.folder, playlist.name, playWhenReady: playWhenReady, onPhone: phone);
+    final job = DlJob(song, playlist.folder, playlist.name, playWhenReady: playWhenReady, playlists: [playlist, ...also], onPhone: phone);
     jobs.add(job);
     notifyListeners();
     // Already on this phone: list that copy in the playlists, don't download again.
@@ -265,6 +275,7 @@ class PcLink extends ChangeNotifier {
                 'title': song.title,
                 'artist': song.artist,
                 'thumb': song.thumb,
+                if (phone) 'secs': _secs(song.duration),
                 if (also.isNotEmpty && !phone) 'also': [for (final p in also) p.folder],
               }))
           .timeout(const Duration(seconds: 20));
@@ -302,12 +313,21 @@ class PcLink extends ChangeNotifier {
         _checkStatus(r);
         j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
         if (j['state'] == 'done' || j['state'] == 'failed') break;
+        final step = (j['step'] as String?) ?? '';
+        if (step.isNotEmpty && step != job.message) _set(job, DlState.downloading, step);
         if (DateTime.now().isAfter(deadline)) {
           throw PcException(phone ? 'This download is taking too long. Try again later.' : 'The PC is taking too long. Try again later.');
         }
       }
       if (j['state'] == 'failed') {
         final why = (j['error'] as String?) ?? '';
+        if (j['alt'] is Map) {
+          job.other = OnlineSong.fromJson((j['alt'] as Map).cast<String, dynamic>());
+          _set(job, DlState.failed, "This one can't be downloaded. Found another version:");
+          await PhoneEngine.instance.note('save "${song.title}" failed ($why), offered ${job.other!.url}');
+          onOtherVersion?.call(job);
+          return;
+        }
         throw PcException(phone ? phoneError(why) : 'The PC could not download this song.');
       }
 
@@ -345,6 +365,15 @@ class PcLink extends ChangeNotifier {
     if (phone && job.state == DlState.failed) {
       await PhoneEngine.instance.note('save "${song.title}" failed: ${job.message}');
     }
+  }
+
+  /// Saves the other version of a song that couldn't be downloaded, under the
+  /// name and cover the user picked.
+  Future<void> saveOther(DlJob job) async {
+    final o = job.other;
+    if (o == null || !jobs.remove(job)) return;
+    final song = OnlineSong(title: job.song.title, artist: job.song.artist, duration: o.duration, url: o.url, thumb: job.song.thumb);
+    await download(song, job.playlists.first, also: job.playlists.skip(1).toList(), playWhenReady: job.playWhenReady);
   }
 
   /// "3:45" (or "1:02:03") in seconds; 0 when unknown.
@@ -392,7 +421,10 @@ class PcLink extends ChangeNotifier {
   static String phoneError(String why) {
     final w = why.toLowerCase();
     if (w.contains('sign in') || w.contains('bot')) {
-      return 'YouTube asked to confirm you are not a bot. Try again later, or switch on "Use my PC".';
+      return "YouTube is blocking this song right now, and there's no other version of it. Try again later.";
+    }
+    if (w.contains('403') || w.contains('forbidden')) {
+      return "YouTube refused this download, and there's no other version of it. Try again in a minute.";
     }
     if (w.contains('unavailable') || w.contains('private') || w.contains('removed')) {
       return 'This song is not available. Try another version.';

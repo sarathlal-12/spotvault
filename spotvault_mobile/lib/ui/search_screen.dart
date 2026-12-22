@@ -8,6 +8,7 @@ import '../library_store.dart';
 import '../pc_link.dart';
 import 'aurora.dart';
 import 'common.dart';
+import 'other_version.dart';
 import 'menus.dart';
 import 'trending_view.dart' show PhoneTrendingBackend;
 import '../recognize/recognize_sheet.dart';
@@ -274,7 +275,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       scale: 0.8,
                       child: Switch(
                         value: !pcLink.onPhone,
-                        activeThumbColor: Colors.white,
+                        activeThumbColor: isInk ? kOnInk : Colors.white,
                         activeTrackColor: kAccent,
                         onChanged: (v) {
                           pcLink.setUseBridge(v);
@@ -905,7 +906,7 @@ class _JobsPanel extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(
                 children: [
-                  _stateIcon(j.state),
+                  _stateIcon(j.state, other: j.other != null),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -918,7 +919,8 @@ class _JobsPanel extends StatelessWidget {
                         Text(j.message,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: j.state == DlState.failed ? const Color(0xFFF43F5E) : kMuted)),
+                            style: TextStyle(fontSize: 12, color: j.state == DlState.failed && j.other == null ? pal.danger : kMuted)),
+                        if (j.other != null) Padding(padding: const EdgeInsets.only(top: 6, right: 8), child: OtherVersion(job: j)),
                       ],
                     ),
                   ),
@@ -930,9 +932,10 @@ class _JobsPanel extends StatelessWidget {
     );
   }
 
-  Widget _stateIcon(DlState s) => switch (s) {
+  Widget _stateIcon(DlState s, {bool other = false}) => switch (s) {
         DlState.saved => Icon(Icons.check_circle, color: kAccent, size: 20),
-        DlState.failed => const Icon(Icons.error_outline, color: Color(0xFFF43F5E), size: 20),
+        DlState.failed when other => Icon(Icons.swap_horiz_rounded, color: kAccent, size: 20),
+        DlState.failed => Icon(Icons.error_outline, color: pal.danger, size: 20),
         _ => SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: kAccent)),
       };
 }

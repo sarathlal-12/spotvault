@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart' show MediaItem;
 
 import 'library_store.dart';
+import 'listening.dart';
 
 enum SleepMode { off, timer, endOfTrack }
 
@@ -65,6 +66,9 @@ class PlayerService extends ChangeNotifier {
 
   PlayerService(this.store);
 
+  /// Songs, artists and genres by day for "Your listening" (set in app_state.dart).
+  ListenHistory? history;
+
   SleepMode sleepMode = SleepMode.off;
   DateTime? sleepAt;
   Timer? _sleepTimer;
@@ -80,7 +84,8 @@ class PlayerService extends ChangeNotifier {
 
   // Rewind: counts listening time while a song plays.
   Timer? _listenTimer;
-  static const _listenTick = Duration(seconds: 5);
+  static const _listenTick = Duration(seconds: 1);
+  final PlayCounter _counter = PlayCounter();
 
   /// How long Smart Sleep takes to fade the volume down.
   static const smartFade = Duration(seconds: 45);
@@ -126,19 +131,29 @@ class PlayerService extends ChangeNotifier {
         // The end of a list (yours, or a chart from Trending): keep the music going.
         if (keepGoing && (onlineList || (!previewing && loopMode == LoopMode.off))) _autoplayAfter(seed);
       }
-      if (!s.playing) _persist();
+      if (!s.playing) {
+        _persist();
+        history?.save();
+      }
     });
     player.errorStream.listen((e) => debugPrint('player error: $e'));
 
     _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (player.playing) _persist();
+      if (player.playing) {
+        _persist();
+        history?.save();
+      }
     });
 
     _listenTimer = Timer.periodic(_listenTick, (_) {
       final t = current;
-      if (player.playing && !previewing && t != null) {
-        store.addListening(t, (_listenTick.inMilliseconds * player.speed).round());
-      }
+      // Listening to a search result doesn't count; a Trending queue does.
+      if (!player.playing || player.processingState != ProcessingState.ready || (previewing && !onlineList) || t == null) return;
+      final counted = _counter.tick(t.id,
+          elapsedMs: _listenTick.inMilliseconds, positionMs: player.position.inMilliseconds, lengthMs: t.length.inMilliseconds, looping: abActive);
+      store.addListening(t, _listenTick.inMilliseconds);
+      if (counted) store.countPlay(t.id);
+      history?.heard(t, _listenTick.inMilliseconds, counted: counted);
     });
 
     player.positionStream.listen((pos) {

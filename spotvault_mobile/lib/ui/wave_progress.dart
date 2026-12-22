@@ -59,6 +59,7 @@ class WaveTint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = track;
+    if (isGlass) return builder(context, kText); // the glow already has the cover's colour
     if (!isMinimal || t == null) return builder(context, kWaveRed);
     return FutureBuilder<Color?>(
       key: ValueKey(t.id),

@@ -227,7 +227,7 @@ class _MinimalPlayer extends StatelessWidget {
     final t = track;
     final player = playerService.player;
     return Scaffold(
-      backgroundColor: p.bg,
+      backgroundColor: kPage,
       body: SafeArea(
         bottom: false,
         child: GestureDetector(
@@ -256,7 +256,7 @@ class _MinimalPlayer extends StatelessWidget {
                 else
                   _OutlineIcon(
                     icon: store.isLiked(t.id) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                    color: store.isLiked(t.id) ? const Color(0xFFE0403B) : null,
+                    color: store.isLiked(t.id) ? (isGlass && p.dark ? const Color(0xFFFF8F88) : const Color(0xFFE0403B)) : null,
                     label: store.isLiked(t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs',
                     onTap: () => store.toggleLike(t.id),
                   ),
@@ -331,13 +331,14 @@ class _MinimalPlayer extends StatelessWidget {
                 ? Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: _WaveSeek(track: t))
                 : Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: _SlimSeek(player: player)),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: EdgeInsets.symmetric(horizontal: isGlass ? 2 : 14),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 IconButton(
                   visualDensity: VisualDensity.compact,
+                  style: _onStyle(playerService.loopMode != LoopMode.off),
                   tooltip: switch (playerService.loopMode) { LoopMode.off => 'Repeat off', LoopMode.all => 'Repeat all', LoopMode.one => 'Repeat one' },
                   icon: Icon(playerService.loopMode == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
-                      color: playerService.loopMode == LoopMode.off ? p.text : const Color(0xFFE0403B)),
+                      color: playerService.loopMode == LoopMode.off ? p.text : kToggleOn),
                   onPressed: playerService.cycleLoop,
                 ),
                 IconButton(visualDensity: VisualDensity.compact, tooltip: 'Previous', iconSize: 30, icon: Icon(Icons.skip_previous_rounded, color: p.text), onPressed: playerService.previous),
@@ -369,8 +370,9 @@ class _MinimalPlayer extends StatelessWidget {
                 IconButton(visualDensity: VisualDensity.compact, tooltip: 'Next', iconSize: 30, icon: Icon(Icons.skip_next_rounded, color: p.text), onPressed: playerService.next),
                 IconButton(
                   visualDensity: VisualDensity.compact,
+                  style: _onStyle(playerService.shuffleOn),
                   tooltip: playerService.shuffleOn ? 'Shuffle on' : 'Shuffle off',
-                  icon: Icon(Icons.shuffle_rounded, color: playerService.shuffleOn ? const Color(0xFFE0403B) : p.text),
+                  icon: Icon(Icons.shuffle_rounded, color: playerService.shuffleOn ? kToggleOn : p.text),
                   onPressed: playerService.toggleShuffle,
                 ),
               ]),
@@ -385,6 +387,9 @@ class _MinimalPlayer extends StatelessWidget {
     );
   }
 }
+
+/// Glass has no accent colour, so a soft circle shows what is on.
+ButtonStyle? _onStyle(bool on) => isGlass && on ? IconButton.styleFrom(backgroundColor: pal.text.withValues(alpha: 0.22)) : null;
 
 class _OutlineIcon extends StatelessWidget {
   final IconData icon;
@@ -404,7 +409,7 @@ class _OutlineIcon extends StatelessWidget {
             child: Container(
               width: 44,
               height: 44,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: pal.line)),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: isGlass ? pal.glass : null, border: Border.all(color: pal.line)),
               child: Icon(icon, size: 20, color: color ?? pal.text),
             ),
           ),
@@ -456,7 +461,7 @@ class _SlimSeekState extends State<_SlimSeek> {
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
         activeTrackColor: p.text,
         inactiveTrackColor: p.track,
-        thumbColor: const Color(0xFFE0403B),
+        thumbColor: kToggleOn,
       ),
       child: Slider(
         value: v.toDouble(),
@@ -490,7 +495,8 @@ class _LyricsPeek extends StatelessWidget {
           decoration: BoxDecoration(
             color: p.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: p.dark ? 0.3 : 0.06), blurRadius: 24, offset: const Offset(0, -6))],
+            border: isGlass ? Border.all(color: p.line) : null,
+            boxShadow: isGlass ? null : [BoxShadow(color: Colors.black.withValues(alpha: p.dark ? 0.3 : 0.06), blurRadius: 24, offset: const Offset(0, -6))],
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -1111,7 +1117,7 @@ class _Tool extends StatelessWidget {
               height: 64,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                color: active ? kAccent.withValues(alpha: 0.14) : (pal.dark ? pal.glass : pal.surface),
+                color: active ? kAccent.withValues(alpha: isGlass ? (pal.dark ? 0.34 : 0.2) : 0.14) : (pal.dark ? pal.glass : pal.surface),
                 border: Border.all(color: active ? kAccent.withValues(alpha: 0.7) : kLine),
               ),
               child: ExcludeSemantics(
@@ -1241,6 +1247,19 @@ class _PlayerLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Glass: the title, timeline and buttons (4 to 7) sit on one panel.
+    final children = !isGlass
+        ? this.children
+        : [
+            ...this.children.take(4),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.fromLTRB(0, 14, 0, 10),
+              decoration: BoxDecoration(color: pal.glass, borderRadius: BorderRadius.circular(30), border: Border.all(color: pal.line)),
+              child: Column(mainAxisSize: MainAxisSize.min, children: this.children.sublist(4, 8)),
+            ),
+            ...this.children.skip(8),
+          ];
     if (!_landscape(context)) return Column(children: children);
     return Column(children: [
       children[0],

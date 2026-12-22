@@ -26,7 +26,7 @@ class DesktopPlayer extends StatelessWidget {
         final t = playerService.current;
         final focus = store.playerLook == 'focus';
         return Material(
-          color: p.bg.withValues(alpha: p.dark ? 0.72 : 0.78),
+          color: isGlass ? Colors.transparent : p.bg.withValues(alpha: p.dark ? 0.72 : 0.78),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(36, 26, 36, 36),
             child: Column(children: [
@@ -252,7 +252,7 @@ class _ToolFace extends StatelessWidget {
       height: 60,
       margin: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
-        color: on ? p.accent.withValues(alpha: 0.16) : p.text.withValues(alpha: 0.06),
+        color: on ? p.accent.withValues(alpha: isGlass ? 0.3 : 0.16) : p.text.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: on ? p.accent : p.line),
       ),

@@ -43,7 +43,7 @@ Future<void> _showUpdateDialog(BuildContext context, UpdateInfo info) async {
   final choice = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: kSurface,
+      backgroundColor: kSheet,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text('SpotVault ${info.version} is available'),
       content: SingleChildScrollView(

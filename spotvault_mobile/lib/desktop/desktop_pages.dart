@@ -22,6 +22,7 @@ import 'desktop_shell.dart';
 import 'desktop_trending.dart';
 import 'eq.dart';
 import '../recognize/recognize_sheet.dart';
+import '../ui/listening_ui.dart';
 import 'engine_client.dart';
 
 Widget pageFor(DPage page) => switch (page) {
@@ -34,6 +35,7 @@ Widget pageFor(DPage page) => switch (page) {
       DPage.studio => const _Nested(child: LabScreen()),
       DPage.settings => const SettingsPage(),
       DPage.trending => const TrendingPage(),
+      DPage.listening => const ListeningScreen(wide: true),
     };
 
 /// The engine exe next to the installed app (it is also the MCP server).
@@ -89,7 +91,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: padding,
         decoration: BoxDecoration(
-          color: pal.text.withValues(alpha: 0.045),
+          color: isGlass ? pal.glass : pal.text.withValues(alpha: 0.045),
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: pal.line),
         ),
@@ -109,7 +111,7 @@ ButtonStyle _primary() => FilledButton.styleFrom(
 ButtonStyle _outline() => OutlinedButton.styleFrom(
       foregroundColor: pal.text,
       minimumSize: const Size(0, 42),
-      side: BorderSide(color: pal.line),
+      side: BorderSide(color: isGlass && !pal.dark ? pal.text.withValues(alpha: 0.28) : pal.line),
       padding: const EdgeInsets.symmetric(horizontal: 18),
       shape: const StadiumBorder(),
       textStyle: const TextStyle(fontWeight: FontWeight.w600),
@@ -441,6 +443,11 @@ class HomePage extends StatelessWidget {
             _pill('Mix playlists', icon: Icons.shuffle_rounded, onTap: () => mixDialog(context)),
             _pill('Most played', icon: Icons.trending_up_rounded, onTap: () => openSongs('most')),
           ]),
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: ListeningCard(onTap: () => dPage.value = DPage.listening)),
+          ),
           const SizedBox(height: 26),
           Row(children: [
             Expanded(child: Text('Jump back in', style: _h2())),
@@ -1748,7 +1755,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
           _Section('Look', [
             Wrap(spacing: 10, children: [
-              ChoiceChip(label: const Text('Minimal'), selected: isMinimal, onSelected: (_) => _setLook('minimal')),
+              ChoiceChip(label: const Text('Minimal'), selected: isMinimal && !isGlass, onSelected: (_) => _setLook('minimal')),
+              ChoiceChip(label: const Text('Glass'), selected: isGlass, onSelected: (_) => _setLook('glass')),
               ChoiceChip(label: const Text('Crimson (classic)'), selected: !isMinimal, onSelected: (_) => _setLook('crimson')),
               const SizedBox(width: 14),
               ChoiceChip(

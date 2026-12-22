@@ -221,3 +221,100 @@ def defragment(path):
         f.write(media)
     os.replace(tmp, path)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Raw AAC (ADTS) -> normal M4A
+# ---------------------------------------------------------------------------
+# YouTube's streamed audio (HLS) arrives as raw AAC frames with an ID3 tag in
+# front of every piece. iPhone and Android can't seek or tag that, so the
+# frames are put into a plain MP4 with one sample table.
+_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
+
+
+def _skip_id3(data, pos):
+    while data[pos:pos + 3] == b"ID3" and pos + 10 <= len(data):
+        a, b, c, d = data[pos + 6:pos + 10]
+        pos += 10 + ((a & 127) << 21 | (b & 127) << 14 | (c & 127) << 7 | (d & 127))
+    return pos
+
+
+def _is_adts(data, pos):
+    # Sync word 0xFFF and layer 0; MP3 has the same sync but never layer 0.
+    return pos + 7 <= len(data) and data[pos] == 0xFF and data[pos + 1] & 0xF6 == 0xF0
+
+
+def adts_to_m4a(path):
+    """Convert a raw AAC file. Returns the new .m4a path, or None if it isn't raw AAC."""
+    with open(path, "rb") as f:
+        head = f.read(64 * 1024)
+        if not _is_adts(head, _skip_id3(head, 0)):
+            return None
+        data = head + f.read()
+
+    frames, config, pos = [], None, 0
+    while True:
+        pos = _skip_id3(data, pos)
+        if pos + 7 > len(data):
+            break
+        if not _is_adts(data, pos):
+            raise ValueError("Damaged AAC stream")
+        b1, b2, b3, b4, b5 = data[pos + 1:pos + 6]
+        this = (b2 >> 6, b2 >> 2 & 15, (b2 & 1) << 2 | b3 >> 6)  # profile, rate index, channels
+        if config is None:
+            config = this
+        elif this != config:
+            raise ValueError("AAC format changes inside the song")
+        header = 7 if b1 & 1 else 9
+        size = (b3 & 3) << 11 | b4 << 3 | b5 >> 5
+        if size <= header or data[pos + 6] & 3:
+            raise ValueError("Unsupported AAC frame")
+        if pos + size > len(data):
+            break  # cut-off last frame
+        frames.append(data[pos + header:pos + size])
+        pos += size
+    profile, rate_i, channels = config or (0, 15, 0)
+    if not frames or rate_i >= len(_RATES) or not channels:
+        raise ValueError("Unsupported AAC stream")
+
+    rate, media, count = _RATES[rate_i], b"".join(frames), len(frames)
+    total = count * 1024
+    asc = struct.pack(">H", (profile + 1) << 11 | rate_i << 7 | channels << 3)
+
+    def desc(tag, payload):
+        return bytes((tag, len(payload))) + payload
+
+    bitrate = len(media) * 8 * rate // total
+    dec = desc(4, b"\x40\x15" + struct.pack(">I", max(map(len, frames)))[1:] + struct.pack(">II", bitrate, bitrate) + desc(5, asc))
+    esds = _full(b"esds", 0, 0, desc(3, b"\0\0\0" + dec + desc(6, b"\x02")))
+    mp4a = _box(b"mp4a", bytes(6) + struct.pack(">H", 1) + bytes(8) + struct.pack(">HHHHI", channels, 16, 0, 0, rate << 16) + esds)
+    matrix = struct.pack(">9I", 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
+
+    ftyp = _box(b"ftyp", b"M4A \x00\x00\x02\x00M4A mp42isom")
+
+    def moov(offset):
+        stbl = _box(b"stbl", _full(b"stsd", 0, 0, struct.pack(">I", 1) + mp4a)
+                    + _full(b"stts", 0, 0, struct.pack(">III", 1, count, 1024))
+                    + _full(b"stsc", 0, 0, struct.pack(">IIII", 1, 1, count, 1))
+                    + _full(b"stsz", 0, 0, struct.pack(">II", 0, count) + b"".join(struct.pack(">I", len(x)) for x in frames))
+                    + _full(b"stco", 0, 0, struct.pack(">II", 1, offset)))
+        dinf = _box(b"dinf", _full(b"dref", 0, 0, struct.pack(">I", 1) + _full(b"url ", 0, 1, b"")))
+        minf = _box(b"minf", _full(b"smhd", 0, 0, bytes(4)) + dinf + stbl)
+        mdhd = _full(b"mdhd", 0, 0, struct.pack(">IIIIHH", 0, 0, rate, total, 0x55C4, 0))
+        hdlr = _full(b"hdlr", 0, 0, bytes(4) + b"soun" + bytes(12) + b"SoundHandler\0")
+        tkhd = _full(b"tkhd", 0, 7, struct.pack(">IIIII", 0, 0, 1, 0, total) + bytes(8)
+                     + struct.pack(">HHHH", 0, 0, 0x100, 0) + matrix + bytes(8))
+        mvhd = _full(b"mvhd", 0, 0, struct.pack(">IIII", 0, 0, rate, total) + struct.pack(">IH", 0x10000, 0x100)
+                     + bytes(10) + matrix + bytes(24) + struct.pack(">I", 2))
+        return _box(b"moov", mvhd + _box(b"trak", tkhd + _box(b"mdia", mdhd + hdlr + minf)))
+
+    index = moov(len(ftyp) + len(moov(0)) + 8)
+    out = os.path.splitext(path)[0] + ".m4a"
+    tmp = out + ".conv"
+    with open(tmp, "wb") as f:
+        f.write(ftyp + index + struct.pack(">I4s", 8 + len(media), b"mdat"))
+        f.write(media)
+    os.replace(tmp, out)
+    if os.path.abspath(out) != os.path.abspath(path):
+        os.remove(path)
+    return out

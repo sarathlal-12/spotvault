@@ -66,7 +66,7 @@ class RecognizeHero extends StatelessWidget {
     final p = pal;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Semantics(
             button: true,

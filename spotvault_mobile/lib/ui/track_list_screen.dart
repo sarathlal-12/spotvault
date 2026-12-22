@@ -306,7 +306,7 @@ class _TrackListScreenState extends State<TrackListScreen> {
                             Container(
                               width: 32,
                               height: 32,
-                              decoration: BoxDecoration(color: isCloud ? kInk : const Color(0xFFE0403B), shape: BoxShape.circle),
+                              decoration: BoxDecoration(color: isInk ? kInk : const Color(0xFFE0403B), shape: BoxShape.circle),
                               child: Icon(Icons.add_rounded, color: kOnInk, size: 18),
                             ),
                             const SizedBox(width: 12),

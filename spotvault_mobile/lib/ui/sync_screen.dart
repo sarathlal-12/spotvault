@@ -9,6 +9,7 @@ import '../sync_service.dart';
 import '../update_service.dart';
 import 'aurora.dart';
 import 'dupes_screen.dart';
+import 'other_version.dart';
 import 'update_ui.dart';
 
 /// Sync tab: one big Sync button, what's downloading right now, and
@@ -396,7 +397,10 @@ class _DownloadsCard extends StatelessWidget {
             ),
           for (final name in syncing) _JobRow(title: name, message: 'Copying from PC', state: DlState.copying),
           for (final j in active) _JobRow(title: j.song.title, message: j.message, state: j.state),
-          for (final j in recent) _JobRow(title: j.song.title, message: j.message, state: j.state),
+          for (final j in recent) ...[
+            _JobRow(title: j.song.title, message: j.message, state: j.state, other: j.other != null),
+            if (j.other != null) Padding(padding: const EdgeInsets.only(left: 32, bottom: 8), child: OtherVersion(job: j)),
+          ],
         ],
       ),
     );
@@ -407,12 +411,16 @@ class _JobRow extends StatelessWidget {
   final String title;
   final String message;
   final DlState state;
-  const _JobRow({required this.title, required this.message, required this.state});
+
+  /// Another version was found: not an error, the user decides.
+  final bool other;
+  const _JobRow({required this.title, required this.message, required this.state, this.other = false});
 
   @override
   Widget build(BuildContext context) {
     final icon = switch (state) {
       DlState.saved => const Icon(Icons.check_circle_rounded, color: kCyan, size: 20),
+      DlState.failed when other => Icon(Icons.swap_horiz_rounded, color: kAccent, size: 20),
       DlState.failed => Icon(Icons.error_outline_rounded, color: pal.danger, size: 20),
       _ => SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: kAccent)),
     };
@@ -427,7 +435,7 @@ class _JobRow extends StatelessWidget {
             Text(message,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: state == DlState.failed ? pal.danger : kMuted)),
+                style: TextStyle(fontSize: 12, color: state == DlState.failed && !other ? pal.danger : kMuted)),
           ]),
         ),
       ]),

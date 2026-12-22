@@ -711,8 +711,15 @@ class LibraryStore extends ChangeNotifier {
     changed();
   }
 
-  void markPlayed(String id) {
+  /// A song was really listened to (see PlayCounter), not just skipped past.
+  void countPlay(String id) {
+    if (!tracks.containsKey(id)) return;
     playCounts[id] = (playCounts[id] ?? 0) + 1;
+    changed();
+  }
+
+  /// A song started: it goes to the top of "Recently played".
+  void markPlayed(String id) {
     recent.remove(id);
     recent.insert(0, id);
     if (recent.length > 50) recent = recent.sublist(0, 50);
@@ -744,8 +751,8 @@ class LibraryStore extends ChangeNotifier {
   static String dayKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   /// Adds listening time for Rewind. Saved with the next save().
-  void addListening(Track t, int ms) {
-    final day = dayKey(DateTime.now());
+  void addListening(Track t, int ms, {DateTime? at}) {
+    final day = dayKey(at ?? DateTime.now());
     listenDays[day] = (listenDays[day] ?? 0) + ms;
     final artist = t.artist.split(',').first.trim();
     if (artist.isNotEmpty) listenArtists[artist] = (listenArtists[artist] ?? 0) + ms;

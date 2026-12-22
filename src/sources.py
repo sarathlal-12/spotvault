@@ -242,6 +242,34 @@ def find_clean(title, uploader="", duration=None):
     return None, None
 
 
+def other_versions(title, artist, secs=0, skip_url="", order=CLEAN_ORDER, per_source=2):
+    """Yield other uploads of the same song (same title, artist and about the
+    same length), for when one upload can't be downloaded."""
+    name = _norm(title)
+    want_title, want_artist = set(name.split()), set(_norm(artist).split())
+    if not want_title:
+        return
+    for key in order:
+        try:
+            results = search(key, f"{name} {artist}".strip(), 10)
+        except Exception:
+            continue
+        found = 0
+        for r in results:
+            words = set(_norm(r["title"]).split()) | set(_norm(r["artist"]).split())
+            length = r.get("secs") or 0
+            if (r["url"] == skip_url or _banned(r["title"], title)
+                    or not want_title <= set(_norm(r["title"]).split())
+                    or (want_artist and not want_artist & words)
+                    or not _title_matches(r["title"], r["artist"], f"{title} {artist}")
+                    or (secs and length and abs(length - secs) > max(12, secs * 0.1))):
+                continue
+            yield dict(r, source=key)
+            found += 1
+            if found >= per_source:
+                break
+
+
 # ---------------------------------------------------------------------------
 # Search
 # ---------------------------------------------------------------------------

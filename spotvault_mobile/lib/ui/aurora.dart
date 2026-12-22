@@ -27,7 +27,7 @@ class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerPr
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        Positioned.fill(child: ColoredBox(color: kBg)),
+        Positioned.fill(child: ColoredBox(color: kPage)),
         Positioned.fill(
           child: RepaintBoundary(
             child: AnimatedBuilder(
@@ -95,7 +95,7 @@ class GlassCard extends StatelessWidget {
         gradient: gradient,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: kLine),
-        boxShadow: pal.dark ? null : [BoxShadow(color: kViolet.withValues(alpha: 0.07), blurRadius: 24, offset: const Offset(0, 10))],
+        boxShadow: pal.dark || isGlass ? null : [BoxShadow(color: kViolet.withValues(alpha: 0.07), blurRadius: 24, offset: const Offset(0, 10))],
       ),
       // Material so list rows inside show their tap ripple.
       child: Material(type: MaterialType.transparency, child: child),
@@ -415,11 +415,11 @@ class _PulseDotState extends State<PulseDot> with SingleTickerProviderStateMixin
 /// Header title in the app's display style.
 TextStyle displayStyle(double size) => TextStyle(
       // Cloud uses the clean system sans instead of the serif.
-      fontFamily: isCloud ? null : kDisplayFont,
-      fontFamilyFallback: isCloud ? null : kDisplayFallback,
+      fontFamily: isInk ? null : kDisplayFont,
+      fontFamilyFallback: isInk ? null : kDisplayFallback,
       fontSize: size,
-      fontWeight: isCloud ? FontWeight.w800 : FontWeight.w700,
-      letterSpacing: isCloud ? -0.8 : -0.3,
+      fontWeight: isInk ? FontWeight.w800 : FontWeight.w700,
+      letterSpacing: isInk ? -0.8 : -0.3,
       height: 1.1,
       color: kText,
     );

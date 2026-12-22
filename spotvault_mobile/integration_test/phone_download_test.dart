@@ -38,7 +38,7 @@ Future<void> dumpLog(String why) async {
 
 bool _blocked(String text) {
   final t = text.toLowerCase();
-  return t.contains('not a bot') || t.contains('sign in');
+  return t.contains('not a bot') || t.contains('sign in') || t.contains('403') || t.contains('youtube is blocking') || t.contains('youtube refused');
 }
 
 /// Previews, downloads and plays [song]. Returns false if YouTube blocked it.
@@ -58,7 +58,9 @@ Future<bool> saveAndPlay(OnlineSong song, PlaylistInfo playlist) async {
   final job = pcLink.jobs.last;
   say('download: ${job.state} "${job.message}" in ${sw.elapsed.inSeconds}s');
   if (job.state != DlState.saved) {
-    if (_blocked(job.message) || _blocked(await PhoneEngine.instance.readLog())) return false;
+    // Blocked, but the phone found another version to offer: that worked as planned.
+    if (job.other != null) say('offered instead: ${job.other!.title} ${job.other!.url}');
+    if (job.other != null || _blocked(job.message) || _blocked(await PhoneEngine.instance.readLog())) return false;
     await dumpLog('download failed');
   }
   expect(job.state, DlState.saved);

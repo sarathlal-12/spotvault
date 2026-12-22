@@ -42,7 +42,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Widget build(BuildContext context) {
     final p = pal;
     return Scaffold(
-      backgroundColor: p.bg,
+      backgroundColor: kPage,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -71,15 +71,22 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 const SizedBox(height: 4),
                 Text('You can change it any time in Settings.', style: TextStyle(color: p.muted, fontSize: 13)),
                 const SizedBox(height: 14),
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: _LookCard(title: 'Minimal', sub: 'Calm grey and black', style: 'minimal', selected: style == 'minimal', onTap: () => _pick('minimal'))),
-                  const SizedBox(width: 10),
-                  Expanded(child: _LookCard(title: 'Crimson', sub: 'The classic look', style: 'crimson', selected: style == 'crimson', onTap: () => _pick('crimson'))),
+                for (final row in [
+                  [('Minimal', 'Calm grey and black', 'minimal'), ('Glass', 'Glows like the cover', 'glass')],
                   // Cloud is phone-only for now (Windows gets it in a later update).
-                  if (!Platform.isWindows) const SizedBox(width: 10),
-                  if (!Platform.isWindows) Expanded(child: _LookCard(title: 'Cloud', sub: 'Soft grey, wavy covers', style: 'cloud', selected: style == 'cloud', onTap: () => _pick('cloud'))),
-                ]),
-                const SizedBox(height: 32),
+                  [('Crimson', 'The classic look', 'crimson'), if (!Platform.isWindows) ('Cloud', 'Soft grey, wavy covers', 'cloud')],
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (final (i, (title, sub, id)) in row.indexed) ...[
+                        if (i > 0) const SizedBox(width: 10),
+                        Expanded(child: _LookCard(title: title, sub: sub, style: id, selected: style == id, onTap: () => _pick(id))),
+                      ],
+                      if (row.length == 1) const Expanded(child: SizedBox()),
+                    ]),
+                  ),
+                const SizedBox(height: 22),
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: p.text,
@@ -139,7 +146,12 @@ class _LookCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: look.bg,
                 borderRadius: BorderRadius.circular(14),
-                gradient: style == 'crimson'
+                gradient: style == 'glass'
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: look.dark ? const [Color(0xFF2B3270), Color(0xFF6A3B96), Color(0xFF8A3358)] : const [Color(0xFFC9CDFB), Color(0xFFDCC4F0), Color(0xFFF6CDDD)])
+                    : style == 'crimson'
                     ? RadialGradient(center: const Alignment(-0.7, -0.8), radius: 1.3, colors: [look.orbA, look.bg])
                     : null,
               ),
@@ -179,14 +191,17 @@ class _LookCard extends StatelessWidget {
 /// The SpotVault logo: a bold S with a crimson play button in its spine.
 class SpotVaultMark extends StatelessWidget {
   final double size;
-  const SpotVaultMark({super.key, this.size = 40});
+
+  /// White on dark whatever the theme (the shared image).
+  final bool light;
+  const SpotVaultMark({super.key, this.size = 40, this.light = false});
 
   @override
   Widget build(BuildContext context) {
     final p = pal;
     return Align(
       alignment: Alignment.centerLeft,
-      child: SizedBox(width: size, height: size, child: CustomPaint(painter: _MarkPainter(p.text, p.bg))),
+      child: SizedBox(width: size, height: size, child: CustomPaint(painter: light ? _MarkPainter(const Color(0xFFF2EFE8), const Color(0xFF17131C)) : _MarkPainter(p.text, p.bg))),
     );
   }
 }

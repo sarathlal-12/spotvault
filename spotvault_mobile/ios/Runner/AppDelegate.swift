@@ -129,10 +129,9 @@ class MicCapture: NSObject {
   }
 }
 
-/// AltStore installs expire 7 days after each refresh. The end date is in the
-/// app's signing file (embedded.mobileprovision); AltStore replaces that file
-/// on every refresh, so reading it always gives the current date. Also
-/// schedules the "refresh soon" reminders (iPhone only).
+/// Schedules the "refresh in AltStore" reminders (iPhone only). The app can't
+/// know its real end date: an AltStore refresh installs a new signing profile on
+/// the iPhone without changing the copy inside the app.
 class AppExpiry: NSObject {
   init(messenger: FlutterBinaryMessenger) {
     super.init()
@@ -141,23 +140,9 @@ class AppExpiry: NSObject {
     }
   }
 
-  private func expiryDate() -> Date? {
-    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-      let data = try? Data(contentsOf: url),
-      let text = String(data: data, encoding: .isoLatin1),
-      let start = text.range(of: "<?xml"), let end = text.range(of: "</plist>")
-    else { return nil }
-    let xml = String(text[start.lowerBound..<end.upperBound])
-    guard let plist = try? PropertyListSerialization.propertyList(from: Data(xml.utf8), options: [], format: nil) as? [String: Any]
-    else { return nil }
-    return plist["ExpirationDate"] as? Date
-  }
-
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
-    case "expiry":
-      if let d = expiryDate() { result(Int(d.timeIntervalSince1970 * 1000)) } else { result(nil) }
     case "schedule":
       let times = (args["times"] as? [NSNumber]) ?? []
       let title = (args["title"] as? String) ?? "SpotVault"

@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import '../app_state.dart';
 import '../library_store.dart';
 import '../ui/common.dart' show ArtImage, TrackArt;
+import '../ui/glass.dart';
 import '../ui/wave_progress.dart';
 import '../ui/welcome_screen.dart' show SpotVaultMark;
 import 'desktop_pages.dart';
@@ -15,7 +16,7 @@ import 'eq.dart';
 import 'engine_client.dart';
 
 /// Pages in the Windows app's sidebar.
-enum DPage { home, songs, playlist, search, sync, jam, studio, settings, trending }
+enum DPage { home, songs, playlist, search, sync, jam, studio, settings, trending, listening }
 
 final ValueNotifier<DPage> dPage = ValueNotifier(DPage.home);
 
@@ -61,7 +62,9 @@ class Glass extends StatelessWidget {
     final panel = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: p.dark
+        color: isGlass
+            ? (p.dark ? const Color(0xFF1A1424) : Colors.white).withValues(alpha: (a(p.dark ? (frosted ? 0.62 : 0.36) : (frosted ? 0.74 : 0.46)) * opacity).clamp(0.0, 1.0))
+            : p.dark
             ? Color.lerp(p.bg, Colors.white, 0.06)!.withValues(alpha: (a(frosted ? 0.93 : 0.82) * opacity).clamp(0.0, 1.0))
             : Colors.white.withValues(alpha: (a(frosted ? 0.86 : 0.62) * opacity).clamp(0.0, 1.0)),
         borderRadius: BorderRadius.circular(radius),
@@ -118,8 +121,9 @@ class _DesktopShellState extends State<DesktopShell> {
                         ),
                       ),
                     ),
-                    LayoutBuilder(builder: (context, c) {
-                      return MediaQuery.sizeOf(context).width < 1180 ? const SizedBox() : const SizedBox(width: 320, child: _NowPanel());
+                    // "Your listening" uses the whole width.
+                    ValueListenableBuilder<DPage>(valueListenable: dPage, builder: (context, page, _) {
+                      return page == DPage.listening || MediaQuery.sizeOf(context).width < 1180 ? const SizedBox() : const SizedBox(width: 320, child: _NowPanel());
                     }),
                   ]),
                 ),
@@ -143,7 +147,7 @@ class _DesktopShellState extends State<DesktopShell> {
                 curve: Curves.easeOutCubic,
                 // Blurs the whole app behind the player, so only a soft haze shows through.
                 child: open
-                    ? ClipRect(child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40), child: const DesktopPlayer()))
+                    ? ClipRect(child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40), child: const GlassPage(child: DesktopPlayer())))
                     : const SizedBox(),
               ),
             ),
@@ -161,6 +165,7 @@ class _CoverBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isGlass) return const CoverGlow();
     return ListenableBuilder(
       listenable: playerService,
       builder: (context, _) {
@@ -281,6 +286,7 @@ class _Sidebar extends StatelessWidget {
             const _NavItem(Icons.home_outlined, 'Home', DPage.home),
             const _NavItem(Icons.music_note_outlined, 'Songs', DPage.songs),
             const _NavItem(Icons.local_fire_department_outlined, 'Trending', DPage.trending),
+            const _NavItem(Icons.bar_chart_rounded, 'Your listening', DPage.listening),
             _NavItem(Icons.download_outlined, 'Sync & downloads', DPage.sync,
                 badge: engine.syncing ? '${(engine.progress * 100).round()}%' : (failed is num && failed > 0 ? '$failed' : null)),
             const _NavItem(Icons.groups_outlined, 'Jam', DPage.jam),
@@ -580,12 +586,13 @@ class _PlayerBar extends StatelessWidget {
                   ]),
                 ),
                 SizedBox(
-                  width: 250,
+                  width: 264,
                   child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                     IconButton(tooltip: 'Lyrics', onPressed: () => dPlayerOpen.value = true, icon: const Icon(Icons.lyrics_outlined, size: 19)),
                     IconButton(tooltip: 'Jam', onPressed: () => dPage.value = DPage.jam, icon: const Icon(Icons.groups_outlined, size: 19)),
                     IconButton(
                       tooltip: 'Equaliser',
+                      style: toggleStyle(store.eqOn),
                       onPressed: () => showEqDialog(context),
                       icon: Icon(Icons.equalizer_rounded, size: 19, color: store.eqOn ? p.accent : null),
                     ),

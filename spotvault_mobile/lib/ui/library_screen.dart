@@ -1,3 +1,4 @@
+import 'listening_ui.dart';
 import 'minimal_home.dart';
 import 'package:flutter/material.dart';
 
@@ -57,6 +58,10 @@ class LibraryScreen extends StatelessWidget {
               if (empty)
                 SliverFillRemaining(hasScrollBody: false, child: _EmptyState())
               else ...[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  sliver: SliverToBoxAdapter(child: ListeningCard(onTap: () => openListening(context))),
+                ),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),

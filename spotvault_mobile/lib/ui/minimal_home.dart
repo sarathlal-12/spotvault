@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../library_store.dart';
 import 'aurora.dart';
 import 'common.dart';
+import 'listening_ui.dart';
 import 'menus.dart';
 import 'mix_sheet.dart';
 import 'nearby_ui.dart';
@@ -61,7 +62,9 @@ class MinimalHome extends StatelessWidget {
                     _RoundButton(icon: Icons.sync_rounded, label: 'Sync', onTap: () => currentTab.value = 3),
                   ]),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
+                FadeSlideIn(delay: const Duration(milliseconds: 30), child: ListeningCard(onTap: () => openListening(context))),
+                const SizedBox(height: 14),
                 // Start a Jam.
                 FadeSlideIn(
                   delay: const Duration(milliseconds: 60),
@@ -71,8 +74,8 @@ class MinimalHome extends StatelessWidget {
                       Container(
                         width: 44,
                         height: 44,
-                        decoration: BoxDecoration(color: isCloud ? p.bg : const Color(0xFFE0403B), shape: BoxShape.circle),
-                        child: Icon(Icons.groups_rounded, color: isCloud ? p.text : Colors.white, size: 22),
+                        decoration: BoxDecoration(color: isInk ? p.bg : const Color(0xFFE0403B), shape: BoxShape.circle),
+                        child: Icon(Icons.groups_rounded, color: isInk ? p.text : Colors.white, size: 22),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -197,7 +200,7 @@ class _RoundButton extends StatelessWidget {
             child: Container(
               width: 44,
               height: 44,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: pal.line)),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: isGlass ? pal.glass : null, border: Border.all(color: pal.line)),
               child: Icon(icon, size: 19, color: pal.text),
             ),
           ),

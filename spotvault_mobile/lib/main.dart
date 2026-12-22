@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:app_links/app_links.dart';
 import 'package:audio_service/audio_service.dart';
@@ -10,6 +11,7 @@ import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'desktop/desktop_shell.dart';
 import 'desktop/engine_client.dart';
+import 'ui/glass.dart';
 import 'ui/welcome_screen.dart';
 import 'ui/qr.dart';
 
@@ -37,6 +39,7 @@ Future<void> main() async {
     Eq.instance.attach(); // the Windows equaliser hooks into each player
   }
   await store.load();
+  await listenHistory.load();
   if (!Platform.isWindows) {
     // Lock screen, notification, Bluetooth and car controls (Android Auto lists your playlists).
     await AudioService.init(
@@ -68,19 +71,19 @@ Future<void> main() async {
     ..onJoinRequest = askJoin;
   shareSongs = shareFlow;
   nearbyService.start();
-  // iPhone only: plan the AltStore refresh reminders (a refresh resets them).
-  if (AppExpiry.supported) unawaited(appExpiry.refresh());
+  // iPhone only: plan the AltStore refresh reminders.
+  if (AppExpiry.supported) unawaited(AppExpiry.planReminders());
   runApp(const SpotVaultApp());
 }
 
 ThemeData buildTheme(Palette p) {
   final scheme = p.dark
-      ? ColorScheme.dark(primary: p.accent, secondary: kCyan, surface: p.surface, onSurface: p.text)
-      : ColorScheme.light(primary: p.accent, secondary: const Color(0xFF0E7490), surface: p.surface, onSurface: p.text);
+      ? ColorScheme.dark(primary: p.accent, secondary: kCyan, surface: kSheet, onSurface: p.text)
+      : ColorScheme.light(primary: p.accent, secondary: const Color(0xFF0E7490), surface: kSheet, onSurface: p.text);
   return ThemeData(
     useMaterial3: true,
     brightness: p.dark ? Brightness.dark : Brightness.light,
-    scaffoldBackgroundColor: p.bg,
+    scaffoldBackgroundColor: kPage,
     colorScheme: scheme,
     textTheme: (p.dark ? Typography.whiteMountainView : Typography.blackMountainView).apply(bodyColor: p.text, displayColor: p.text),
     iconTheme: IconThemeData(color: p.text),
@@ -91,12 +94,12 @@ ThemeData buildTheme(Palette p) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: p.surface,
+      backgroundColor: kSheet,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     ),
-    dialogTheme: DialogThemeData(backgroundColor: p.surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+    dialogTheme: DialogThemeData(backgroundColor: kSheet, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: p.accent),
-    appBarTheme: AppBarTheme(backgroundColor: p.bg, surfaceTintColor: Colors.transparent, foregroundColor: p.text),
+    appBarTheme: AppBarTheme(backgroundColor: kPage, surfaceTintColor: Colors.transparent, foregroundColor: p.text),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: p.dark ? p.glass : p.surface,
@@ -108,22 +111,23 @@ ThemeData buildTheme(Palette p) {
       prefixIconColor: p.muted,
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      // Ink looks: the switch turns white in the dark, so its knob turns dark.
+      thumbColor: WidgetStateProperty.resolveWith((s) => isInk && s.contains(WidgetState.selected) ? kOnInk : Colors.white),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? kViolet : p.track),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     // Cloud look: every button is a pill; filled ones are ink with light text.
-    filledButtonTheme: isCloud
+    filledButtonTheme: isInk
         ? FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: kInk, foregroundColor: kOnInk, shape: const StadiumBorder(), minimumSize: const Size(0, 46)))
         : null,
-    elevatedButtonTheme: isCloud
+    elevatedButtonTheme: isInk
         ? ElevatedButtonThemeData(style: ElevatedButton.styleFrom(backgroundColor: kInk, foregroundColor: kOnInk, elevation: 0, shape: const StadiumBorder()))
         : null,
-    outlinedButtonTheme: isCloud
+    outlinedButtonTheme: isInk
         ? OutlinedButtonThemeData(style: OutlinedButton.styleFrom(foregroundColor: p.text, side: BorderSide(color: p.text), shape: const StadiumBorder()))
         : null,
-    textButtonTheme: isCloud ? TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: p.text, shape: const StadiumBorder())) : null,
-    chipTheme: isCloud
+    textButtonTheme: isInk ? TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: p.text, shape: const StadiumBorder())) : null,
+    chipTheme: isInk
         ? ChipThemeData(
             shape: StadiumBorder(side: BorderSide(color: p.line)),
             backgroundColor: Colors.transparent,
@@ -134,8 +138,9 @@ ThemeData buildTheme(Palette p) {
           )
         : null,
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.android: GlassTransitions(FadeForwardsPageTransitionsBuilder()),
+      TargetPlatform.iOS: GlassTransitions(CupertinoPageTransitionsBuilder()),
+      TargetPlatform.windows: GlassTransitions(ZoomPageTransitionsBuilder()),
     }),
   );
 }
@@ -307,12 +312,23 @@ class _GlassNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isGlass) {
+      // Glass: the bar floats, with songs scrolling softly behind it.
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, 0, 12, math.max(10, MediaQuery.paddingOf(context).bottom - 12)),
+        child: FrostedBar(radius: 28, child: MediaQuery.removePadding(context: context, removeBottom: true, child: _bar())),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: kBg.withValues(alpha: 0.94),
         border: Border(top: BorderSide(color: kLine)),
       ),
-      child: SafeArea(
+      child: _bar(),
+    );
+  }
+
+  Widget _bar() => SafeArea(
         top: false,
         child: SizedBox(
           height: 66,
@@ -360,7 +376,5 @@ class _GlassNav extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
+      );
 }

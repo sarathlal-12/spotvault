@@ -17,7 +17,7 @@ import urllib.request
 import sources
 
 PORT = 50505
-SERVER_INFO = {"name": "spotvault", "version": "2.5.0"}
+SERVER_INFO = {"name": "spotvault", "version": "3.0.0"}
 
 _PL = {"type": "array", "items": {"type": "string"},
        "description": "Playlist folder names from list_playlists (one or more). A song saved into several playlists is stored once."}
